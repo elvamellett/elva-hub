@@ -40,7 +40,8 @@
  */
 var HTTP_FNS_ = ['checkSitePassword', 'syncShopify', 'saveStaff', 'saveNotes', 'saveInvoices',
   'saveSchools', 'saveBookingsCsv', 'fetchCustomerEmails', 'emailHealth', 'testEmailSetup',
-  'sendInvoiceEmail', 'exportProductionXlsx', 'savePhoto', 'getPhoto', 'deletePhoto', 'updateShopifyCustomer'];
+  'sendInvoiceEmail', 'exportProductionXlsx', 'savePhoto', 'getPhoto', 'deletePhoto', 'updateShopifyCustomer',
+  'mailSummary', 'mailDone'];
 function doPost(e) {
   var out;
   try {
@@ -518,6 +519,81 @@ function testEmailSetup() {
   var me = ownerEmail_();
   if (!me) throw new Error('Could not work out this account\'s own email address.');
   GmailApp.sendEmail(me, 'Darcybow test', 'The dashboard can send email — all working. (Sent to: ' + me + ')');
+}
+
+/* ---- The invoice mailbox (e.g. invoices@darcybow.ie) ----
+   Read through THIS Google account: either it IS that address, or the
+   address is connected to it (a verified "Send mail as" address with its
+   mail forwarded in). Only mail to/from that address is read - never the
+   rest of the account. Powers the dashboard's Emails page: replies waiting,
+   bounced (undelivered) emails, and how much is coming in. */
+function mailScope_(address) {
+  var me = String(ownerEmail_() || '').toLowerCase();
+  var aliases = [];
+  try { aliases = (GmailApp.getAliases() || []).map(function (a) { return String(a).toLowerCase(); }); } catch (e) { /* scope */ }
+  var addr = String(address || '').trim().toLowerCase();
+  if (!addr) addr = me;
+  var connected = addr === me || aliases.indexOf(addr) !== -1;
+  return { me: me, addr: addr, mine: [me].concat(aliases), connected: connected,
+    filter: addr === me ? '' : ' (to:' + addr + ' OR deliveredto:' + addr + ' OR cc:' + addr + ')' };
+}
+function mailItem_(t) {
+  var msgs = t.getMessages();
+  var last = msgs[msgs.length - 1];
+  var from = String(last.getFrom() || '');
+  var m = from.match(/<([^>]+)>/);
+  var body = String(last.getPlainBody() || '').split(/\r?\n\s*(?:On .{0,120}wrote:|-{3,}\s*Original Message|From:\s)/i)[0];
+  return { id: t.getId(), subject: t.getFirstMessageSubject() || '(no subject)', from: from,
+    fromAddr: String(m ? m[1] : from).trim().toLowerCase(), at: last.getDate().toISOString(),
+    unread: t.isUnread(), count: msgs.length, snippet: body.replace(/\s+/g, ' ').trim().slice(0, 200) };
+}
+function mailSummary(siteTok, address) {
+  gate_(siteTok);
+  var out = { ok: false, connected: false, account: '', address: '', error: '', needsReply: [], bounces: [], received: [] };
+  try {
+    var sc = mailScope_(address);
+    out.account = sc.me; out.address = sc.addr; out.connected = sc.connected;
+    if (!sc.connected) {
+      out.error = sc.addr + ' is not connected to the Google account that runs the dashboard (' + sc.me + ') yet.';
+      return JSON.stringify(out);
+    }
+    var seen = {};
+    var threads = GmailApp.search('in:inbox newer_than:45d' + sc.filter, 0, 80);
+    for (var i = 0; i < threads.length; i++) {
+      var it = mailItem_(threads[i]);
+      seen[it.id] = 1;
+      if (/mailer-daemon|postmaster/.test(it.fromAddr)) { out.bounces.push(it); continue; }
+      out.received.push(it);
+      if (sc.mine.indexOf(it.fromAddr) === -1) out.needsReply.push(it); // last word is the customer's
+    }
+    var bt = GmailApp.search('from:(mailer-daemon OR postmaster) newer_than:45d' + sc.filter, 0, 30);
+    for (var j = 0; j < bt.length; j++) if (!seen[bt[j].getId()]) out.bounces.push(mailItem_(bt[j]));
+    out.ok = true;
+  } catch (e) {
+    out.error = String((e && e.message) || e);
+  }
+  return JSON.stringify(out);
+}
+/* "Done" on the Emails page: archives the conversation (it leaves the
+   inbox, nothing is deleted) - only for mail that belongs to the address. */
+function mailDone(siteTok, address, threadId) {
+  gate_(siteTok);
+  try {
+    var sc = mailScope_(address);
+    if (!sc.connected) return JSON.stringify({ error: 'Mailbox not connected.' });
+    var t = GmailApp.getThreadById(String(threadId || ''));
+    if (!t) return JSON.stringify({ error: 'That email is gone.' });
+    if (sc.filter) {
+      var ok = t.getMessages().some(function (m2) {
+        return [m2.getTo(), m2.getCc(), m2.getFrom()].join(',').toLowerCase().indexOf(sc.addr) !== -1;
+      });
+      if (!ok) return JSON.stringify({ error: 'That email is not for ' + sc.addr + '.' });
+    }
+    t.moveToArchive();
+    return JSON.stringify({ ok: true });
+  } catch (e) {
+    return JSON.stringify({ error: String((e && e.message) || e) });
+  }
 }
 
 /* ---- Outlook (Microsoft 365) sending ----

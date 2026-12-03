@@ -30,7 +30,7 @@ await page.addInitScript(() => {
 });
 await page.goto('file:///home/user/elva-hub/darcybow-dashboard.html', { waitUntil: 'domcontentloaded' });
 await page.waitForTimeout(1500);
-check('version stamp is 114', (await page.locator('#sidebar').textContent()).includes('version 114'));
+check('version stamp is 115', (await page.locator('#sidebar').textContent()).includes('version 115'));
 
 const iso = d => d.toISOString().slice(0, 10);
 const PAST = iso(new Date(Date.now() - 12 * 86400000));

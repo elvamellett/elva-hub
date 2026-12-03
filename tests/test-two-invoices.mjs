@@ -25,7 +25,7 @@ await page.addInitScript(() => {
 });
 await page.goto('file:///home/user/elva-hub/darcybow-dashboard.html', { waitUntil: 'domcontentloaded' });
 await page.waitForTimeout(1200);
-check('version stamp is 114', (await page.content()).includes('version 114'));
+check('version stamp is 115', (await page.content()).includes('version 115'));
 
 await page.evaluate(() => {
   LiveSync.applyPayload({

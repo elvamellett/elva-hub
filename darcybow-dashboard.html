@@ -296,9 +296,9 @@ setTimeout(function () {
   d.id = 'bootfail';
   d.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99999;background:#b3261e;color:#fff;padding:14px 18px;font:14px/1.6 -apple-system,"Segoe UI",Arial,sans-serif';
   var cut = !document.getElementById('df-eof'); // marker sits on the file's last line
-  d.innerHTML = '<b>\u26a0 The dashboard code did not start.</b> <span style="opacity:.85">(this file: version 114)</span><br>' +
+  d.innerHTML = '<b>\u26a0 The dashboard code did not start.</b> <span style="opacity:.85">(this file: version 115)</span><br>' +
     (cut
-      ? '<b>THIS COPY OF THE FILE IS CUT SHORT</b> \u2014 the end of the file never arrived. The full file is exactly <b>8294 lines</b> ending in &lt;/html&gt;. Delete everything in index.html and paste a complete copy \u2014 use the unzipped file Claude sent, never a preview window.'
+      ? '<b>THIS COPY OF THE FILE IS CUT SHORT</b> \u2014 the end of the file never arrived. The full file is exactly <b>8442 lines</b> ending in &lt;/html&gt;. Delete everything in index.html and paste a complete copy \u2014 use the unzipped file Claude sent, never a preview window.'
       : window.__bootErrors.length
         ? 'The file is complete but hit an error: <b>' + window.__bootErrors[0].replace(/</g, '&lt;') + '</b> \u2014 screenshot this bar and send it to Claude.'
         : 'The file is complete but never finished starting \u2014 screenshot this bar and send it to Claude.');
@@ -311,7 +311,7 @@ setTimeout(function () {
       <button id="menubtn" onclick="App.toggleMenu()">&#x2630; Menu</button></div>
     <nav id="nav"></nav>
     <div class="demo"><button id="resetbtn" onclick="App.resetDemo()">&#x21BA; Reset demo data</button>
-      <div style="text-align:center; margin-top:7px; font-size:.68rem; color:#7a5f6f; letter-spacing:.06em">version 114</div></div>
+      <div style="text-align:center; margin-top:7px; font-size:.68rem; color:#7a5f6f; letter-spacing:.06em">version 115</div></div>
   </aside>
   <main id="main"></main>
   <div id="modalroot"><div class="scrim" onclick="UI.closeModal()"></div><div class="box" id="modalbox"></div></div>
@@ -1543,6 +1543,7 @@ const App = {
       ['production', '\ud83e\uddf5', 'Production', () => (typeof Production !== 'undefined' ? Production.entries().length : 0)],
       ['invoices', '\ud83e\uddfe', 'Invoices', () => (typeof Invoices !== 'undefined'
         ? (DB.invoices || []).filter(i => !Invoices.isPaid(i) && !Invoices.isEmpty(i)).length : 0)],
+      ['emails', '\u2709', 'Emails', () => (typeof Mailbox !== 'undefined' ? Mailbox.waiting() : 0)],
       ['import', '\u21ea', 'Connect data'],
     ];
     document.getElementById('nav').innerHTML = nav.map(([key, icon, label, cnt]) =>
@@ -1551,7 +1552,7 @@ const App = {
     const pages = {
       dashboard: Pages.dashboard, customers: Pages.customers, customer: () => Pages.customerDetail(arg),
       venues: Pages.venues, venue: () => Pages.venueDetail(decodeURIComponent(arg)),
-      schools: Pages.schools, production: Pages.production, invoices: Pages.invoices, import: Pages.importPage, invoice: () => Pages.invoice(arg),
+      schools: Pages.schools, production: Pages.production, invoices: Pages.invoices, emails: Pages.emails, import: Pages.importPage, invoice: () => Pages.invoice(arg),
     };
     main.innerHTML = (pages[page] || Pages.dashboard)();
     main.scrollTop = 0;
@@ -4810,7 +4811,7 @@ const INV_DEFAULT_TERMS = [
 // stored settings upgrade to the current wording automatically.
 const INV_TERMS_2026_V1 = INV_DEFAULT_TERMS.replace('finalizing', 'finalising').replace('personalized', 'personalised');
 const eurPlain = c => '\u20ac' + ((c / 100) % 1 ? (c / 100).toFixed(2) : String(Math.round(c / 100)));
-const APP_VERSION = parseInt('version 114'.replace(/\D/g, ''), 10);
+const APP_VERSION = parseInt('version 115'.replace(/\D/g, ''), 10);
 // Tap-to-call: phone numbers render as tel: links, so on a phone one tap
 // rings the customer straight from the dashboard.
 const telLink = ph => ph ? `<a class="plain" href="tel:${esc(String(ph).replace(/[^+\d]/g, ''))}" onclick="event.stopPropagation()">${esc(ph)}</a>` : '\u2014';
@@ -4899,7 +4900,12 @@ const Invoices = {
       subject: 'Your Darcybow remainder invoice \u2014 {{invoice_number}}',
       body: 'Hi {{first_name}},\n\nThank you again for your order with Darcybow! Attached is your remainder invoice ({{invoice_number}}).\n\nInvoice total: {{total}}\nPaid so far: {{paid}}\nRemaining to pay: {{remainder}}\n\nPayment details are on the invoice. If you have any questions, just reply to this email.\n\nDarcybow x',
     };
-    if (DB.invoiceSettings.emailTemplate.fromAddress == null) DB.invoiceSettings.emailTemplate.fromAddress = 'edelle@darcybow.ie';
+    if (DB.invoiceSettings.emailTemplate.fromAddress == null) DB.invoiceSettings.emailTemplate.fromAddress = 'invoices@darcybow.ie';
+    if (!DB.invoiceSettings.fromInvoicesBox) {
+      // Invoices now go from the dedicated invoices@ mailbox.
+      if (DB.invoiceSettings.emailTemplate.fromAddress === 'edelle@darcybow.ie') DB.invoiceSettings.emailTemplate.fromAddress = 'invoices@darcybow.ie';
+      DB.invoiceSettings.fromInvoicesBox = true;
+    }
     if (DB.invoiceSettings.emailTemplate.copyTo == null) DB.invoiceSettings.emailTemplate.copyTo = 'edelle@darcybow.ie';
     return DB.invoiceSettings;
   },
@@ -4997,6 +5003,7 @@ const Invoices = {
           if (isTest) { UI.toast('Test sent to your own inbox (' + (r.sentTo || 'you') + ') \u2014 check it before sending to the customer.'); return; }
           if (kind === 'balance') Invoices.ensureBalance(inv).sentAt = nowIso(); else inv.sentAt = nowIso();
           if (ctx.reminder) inv.remindedAt = nowIso();
+          Invoices.logSend(inv, ctx.reminder ? 'reminder' : (kind === 'balance' ? 'balance' : 'invoice'), to);
           inv.updatedAt = nowIso();
           Store.save(); Invoices._push(); UI.closeModal(); App.route();
           UI.toast((kind === 'balance' ? 'Remainder invoice' : 'Invoice') + ' emailed to ' + to + ' \u2713');
@@ -5085,7 +5092,7 @@ const Invoices = {
           if (r.error) failed.push(inv.contact.name);
           else {
             done++;
-            if (!isTest) { inv.remindedAt = nowIso(); inv.balance.sentAt = inv.remindedAt; inv.updatedAt = nowIso(); }
+            if (!isTest) { inv.remindedAt = nowIso(); inv.balance.sentAt = inv.remindedAt; inv.updatedAt = nowIso(); Invoices.logSend(inv, 'reminder', inv.contact.email); }
           }
           next();
         })
@@ -5093,6 +5100,9 @@ const Invoices = {
         .sendInvoiceEmail(Gate.token(), JSON.stringify(Invoices._payload(inv, 'balance', inv.contact.email, tx.subject, tx.body, isTest)));
     };
     next();
+  },
+  logSend(inv, kind, to) {
+    inv.sendLog = (inv.sendLog || []).concat([{ at: nowIso(), kind, to: String(to || '') }]).slice(-30);
   },
   _hash(s) { let h = 5381; for (const ch of String(s)) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0; return String(h); },
   unlocked() { const st = Invoices.settings(); return !!st.passHash && localStorage.getItem('darcybow-inv-unlock') === st.passHash; },
@@ -6263,6 +6273,143 @@ const CustNotes = {
   _fp: o => JSON.stringify(Object.entries(o || {}).map(([k, v]) => [k, v && v.text, v && v.updatedAt]).sort()),
 };
 
+/* ---- \u2709 Emails page: the invoice mailbox at a glance ----
+   What went out (from the dashboard's own send log), what hasn't been sent
+   yet, replies waiting for an answer and bounced emails (read from the
+   invoices@ mailbox through the Google account that runs the dashboard),
+   and how busy it is day by day. */
+const Mailbox = {
+  cache: null, loading: false, err: '', at: 0,
+  address() { return String(Invoices.settings().emailTemplate.fromAddress || '').trim(); },
+  stale() { return !Mailbox.loading && Date.now() - Mailbox.at > 5 * 60 * 1000; },
+  load() {
+    if (typeof LiveSync === 'undefined' || !LiveSync.available() || Mailbox.loading) return;
+    Mailbox.loading = true; Mailbox.err = '';
+    const done = () => {
+      Mailbox.loading = false; Mailbox.at = Date.now();
+      Mailbox.badge();
+      if (/^#\/emails/.test(location.hash)) App.route();
+    };
+    google.script.run
+      .withSuccessHandler(res => { try { Mailbox.cache = JSON.parse(res); } catch (e) { Mailbox.err = 'odd reply from the server'; } done(); })
+      .withFailureHandler(e => { Mailbox.err = String((e && e.message) || e); done(); })
+      .mailSummary(Gate.token(), Mailbox.address());
+  },
+  waiting() { const c = Mailbox.cache; return c && c.ok ? c.needsReply.length + c.bounces.length : 0; },
+  badge() {
+    const el = document.querySelector('#nav a[href="#/emails"] .cnt');
+    if (el) el.textContent = Mailbox.waiting();
+  },
+  done(id) {
+    google.script.run
+      .withSuccessHandler(res => {
+        let r = {};
+        try { r = JSON.parse(res); } catch (e) { /* below */ }
+        if (r.error) { UI.err(new Error(r.error)); return; }
+        if (Mailbox.cache) for (const k of ['needsReply', 'bounces', 'received']) Mailbox.cache[k] = Mailbox.cache[k].filter(x => x.id !== id);
+        Mailbox.badge(); App.route(); UI.toast('\u2713 Done \u2014 archived in the mailbox (not deleted).');
+      })
+      .withFailureHandler(e => UI.err(e))
+      .mailDone(Gate.token(), Mailbox.address(), id);
+  },
+  // Every email the dashboard sent, newest first (older ones from the
+  // invoice's sent dates, newer ones from its send log).
+  sentEvents() {
+    const ev = [];
+    for (const inv of DB.invoices || []) {
+      const log = inv.sendLog || [];
+      const have = new Set(log.map(x => x.at));
+      for (const x of log) ev.push({ inv, at: x.at, kind: x.kind, to: x.to });
+      if (inv.sentAt && !have.has(inv.sentAt)) ev.push({ inv, at: inv.sentAt, kind: 'invoice', to: inv.contact.email });
+      const b = inv.balance && inv.balance.sentAt;
+      if (b && !have.has(b)) ev.push({ inv, at: b, kind: inv.remindedAt === b ? 'reminder' : 'balance', to: inv.contact.email });
+    }
+    return ev.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  },
+};
+Pages.emails = () => {
+  if (!Invoices.unlocked()) return `
+    <h1>\u2709 Emails</h1>
+    <div class="card" style="max-width:520px"><p class="small" style="margin-top:0">The emails page needs the invoicing passcode.</p>
+      <button class="primary" onclick="if(Invoices.unlock())App.route()">\ud83d\udd13 Enter passcode</button></div>`;
+  const live = typeof LiveSync !== 'undefined' && LiveSync.available();
+  if (live && Mailbox.stale()) setTimeout(() => Mailbox.load(), 30);
+  const addr = Mailbox.address();
+  const mb = Mailbox.cache;
+  const ok = mb && mb.ok;
+  const byEmail = new Map();
+  for (const c of DB.customers) { if (c.email) byEmail.set(String(c.email).toLowerCase(), c); const h = custEmail(c); if (h) byEmail.set(h, c); }
+  for (const i of DB.invoices || []) if (i.contact && i.contact.email && !byEmail.has(i.contact.email.toLowerCase())) { const c = Domain.customer(i.customerId); if (c) byEmail.set(i.contact.email.toLowerCase(), c); }
+  const who = (em, fallback) => { const c = byEmail.get(String(em || '').toLowerCase()); return c ? `<a class="plain" href="#/customer/${c.id}"><b>${esc(c.name)}</b></a>` : `<b>${esc(fallback || em || '\u2014')}</b>`; };
+  const when = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('en-IE', { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString('en-IE', { hour: '2-digit', minute: '2-digit' }); };
+  const gmail = id => 'https:\/\/mail.google.com/mail/u/0/#all/' + encodeURIComponent(id);
+  const events = Mailbox.sentEvents();
+  const weekAgo = Date.now() - 7 * 86400000;
+  const sent7 = events.filter(e => new Date(e.at).getTime() >= weekAgo).length;
+  const notSent = (DB.invoices || []).filter(i => !Invoices.isEmpty(i) && !i.sentAt)
+    .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+  const kindLabel = { invoice: 'Invoice 1', balance: 'Remainder invoice', reminder: '\u23f0 Reminder' };
+  // 14-day volume: emails sent (dashboard) and received (mailbox).
+  const days = [];
+  for (let k = 13; k >= 0; k--) { const d = new Date(Date.now() - k * 86400000); days.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')); }
+  const dayOf = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  const vol = days.map(d => ({ d, out: events.filter(e => dayOf(e.at) === d).length,
+    inn: ok ? mb.received.concat(mb.bounces).filter(x => dayOf(x.at) === d).length : 0 }));
+  const top = Math.max(1, ...vol.map(v => Math.max(v.out, v.inn)));
+  const status = !live
+    ? '<div class="note">The mailbox is read from the live dashboard only \u2014 the sent history below still works here.</div>'
+    : Mailbox.loading && !mb ? `<div class="note info">\u23f3 Checking <b>${esc(addr)}</b>\u2026</div>`
+    : Mailbox.err ? `<div class="note err">\u26a0 Couldn\u2019t read the mailbox: ${esc(Mailbox.err)} <button class="small" onclick="Mailbox.load()">\u27f3 Try again</button></div>`
+    : mb && !mb.connected ? `<div class="note err">\u26a0 <b>${esc(addr)} isn\u2019t connected yet.</b> ${esc(mb.error)}<br><span class="small">To connect it: in the Gmail account <b>${esc(mb.account)}</b> \u2192 \u2699 See all settings \u2192 Accounts and Import \u2192 \u201cSend mail as\u201d \u2192 add <b>${esc(addr)}</b> and verify it, and have ${esc(addr)}\u2019s mail forwarded to ${esc(mb.account)}. Then press \u27f3 Refresh.</span></div>`
+    : ok ? `<div class="note ok">\u2705 Connected \u2014 invoices go out from <b>${esc(mb.address)}</b> and its replies are read here${mb.address !== mb.account ? ' (through ' + esc(mb.account) + ')' : ''}. <span class="muted">Updated ${when(new Date(Mailbox.at).toISOString())}.</span> <button class="small" onclick="Mailbox.load()">\u27f3 Refresh</button></div>`
+    : '';
+  const mailRow = (x, bounce) => `<tr${x.unread ? ' style="font-weight:600"' : ''}>
+      <td class="small" style="white-space:nowrap">${when(x.at)}${x.unread ? ' <span class="badge b-blue">new</span>' : ''}</td>
+      <td>${bounce ? '<span class="badge b-red">not delivered</span>' : who(x.fromAddr, x.from.replace(/<[^>]*>/, '').trim())}<br><span class="small">${esc(x.subject)}${x.count > 1 ? ' <span class="muted">(' + x.count + ')</span>' : ''}</span>
+        <div class="small muted" style="font-weight:400">${esc(x.snippet)}</div></td>
+      <td style="white-space:nowrap"><a class="plain small" href="${gmail(x.id)}" target="_blank" rel="noopener">Open \u2197</a>
+        <button class="small" title="Archive it in the mailbox (not deleted)" onclick="Mailbox.done('${esc(x.id)}')">\u2713 Done</button></td></tr>`;
+  return `
+    <h1>\u2709 Emails <span class="muted" style="font-size:1rem; font-weight:400">${esc(addr || 'no sending address set')}</span></h1>
+    <p class="sub">Invoices and reminders go out from this address. Replies and bounced emails show up here so nothing is missed.</p>
+    ${status}
+    <div class="statrow">
+      <div class="stat"><div class="l">Sent last 7 days</div><div class="v">${sent7}</div></div>
+      <div class="stat${notSent.length ? '' : ' good'}"><div class="l">Invoices not sent yet</div><div class="v">${notSent.length}</div></div>
+      <div class="stat${ok && mb.needsReply.length ? '' : ' good'}"><div class="l">Replies waiting</div><div class="v">${ok ? mb.needsReply.length : '\u2014'}</div></div>
+      <div class="stat${ok && mb.bounces.length ? '' : ' good'}"><div class="l">Not delivered</div><div class="v">${ok ? mb.bounces.length : '\u2014'}</div></div>
+    </div>
+    <div class="card" style="margin-bottom:14px">
+      <h2 style="margin-top:0">\ud83d\udcca Last 14 days <span class="small muted" style="font-weight:400">\u2014 <span style="color:#9b2c4d">\u25a0</span> sent \u00b7 <span style="color:#7a8aa0">\u25a0</span> received</span></h2>
+      <div style="display:flex; gap:4px; align-items:flex-end; height:90px">${vol.map(v => `
+        <div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%" title="${fmtWd(v.d)}: ${v.out} sent, ${v.inn} received">
+          <div style="display:flex; gap:2px; align-items:flex-end; height:72px">
+            <div style="width:9px; background:#9b2c4d; border-radius:3px 3px 0 0; height:${Math.round(v.out / top * 70)}px"></div>
+            <div style="width:9px; background:#7a8aa0; border-radius:3px 3px 0 0; height:${Math.round(v.inn / top * 70)}px"></div></div>
+          <div class="small muted" style="font-size:.62rem">${v.d.slice(8)}</div></div>`).join('')}</div>
+    </div>
+    ${ok && mb.needsReply.length ? `<div class="card" style="margin-bottom:14px"><h2 style="margin-top:0">\ud83d\udcac Replies waiting (${mb.needsReply.length})</h2>
+      <p class="small muted" style="margin-top:0">The last message in each of these is the customer\u2019s. Answer it in the mailbox, then press \u2713 Done.</p>
+      <div class="tablewrap"><table><tbody>${mb.needsReply.map(x => mailRow(x, false)).join('')}</tbody></table></div></div>` : ''}
+    ${ok && mb.bounces.length ? `<div class="card" style="margin-bottom:14px; border-left:5px solid var(--red)"><h2 style="margin-top:0">\u26a0 Not delivered (${mb.bounces.length})</h2>
+      <p class="small muted" style="margin-top:0">These never reached the customer \u2014 usually a typo in the email address. Fix it on her invoice and send again.</p>
+      <div class="tablewrap"><table><tbody>${mb.bounces.map(x => mailRow(x, true)).join('')}</tbody></table></div></div>` : ''}
+    ${notSent.length ? `<div class="card" style="margin-bottom:14px"><h2 style="margin-top:0">\ud83d\udce4 Invoices not sent yet (${notSent.length})</h2>
+      <div class="tablewrap"><table><tbody>${notSent.map(i => `<tr>
+        <td><a class="plain" href="#/customer/${i.customerId}"><b>${esc(i.contact.name)}</b></a><br><span class="small muted">${esc(i.contact.email || 'no email on the invoice')}</span></td>
+        <td class="small">${esc(Invoices.num(i))}</td><td>${Invoices.tag(i)}</td>
+        <td style="text-align:right">${i.contact.email ? `<button class="small primary" onclick="Invoices.sendModal('', '${i.customerId}')">\u2709 Send invoice 1</button>` : `<button class="small" onclick="Invoices.open('${i.customerId}')">\u270e Add email</button>`}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+    <div class="card"><h2 style="margin-top:0">\ud83d\udce8 Sent (${events.length})</h2>
+      ${events.length ? `<div class="tablewrap"><table>
+        <thead><tr><th>When</th><th>Customer</th><th>What</th><th>To</th><th>Now</th></tr></thead>
+        <tbody>${events.slice(0, 150).map(e => `<tr>
+          <td class="small" style="white-space:nowrap">${when(e.at)}</td>
+          <td><a class="plain" href="#/customer/${e.inv.customerId}"><b>${esc(e.inv.contact.name)}</b></a></td>
+          <td class="small">${kindLabel[e.kind] || esc(e.kind)}<br><span class="muted">${esc(e.kind === 'invoice' ? Invoices.num(e.inv) : Invoices.balNum(e.inv))}</span></td>
+          <td class="small">${esc(e.to || '')}</td><td>${Invoices.tag(e.inv)}</td></tr>`).join('')}</tbody></table></div>`
+        : '<p class="small muted" style="margin:0">Nothing sent from the dashboard yet.</p>'}
+    </div>`;
+};
 const Emails = {
   gmailUrl: em => 'https:\/\/mail.google.com/mail/u/0/#search/' + encodeURIComponent(em),
   open(custId) {
@@ -8277,6 +8424,7 @@ function bootRest() {
   });
   App.route();
   try { hostedVersionWatch(); } catch (e) { /* non-fatal */ }
+  setTimeout(() => { try { if (Invoices.unlocked() && LiveSync.available()) Mailbox.load(); } catch (e) { /* non-fatal */ } }, 5000);
   // Served as the Apps Script web app \u2192 refresh from Shopify on every open,
   // then every 10 minutes while the dashboard sits open and visible, so
   // corrections made on Shopify flow in without anyone pressing anything.
