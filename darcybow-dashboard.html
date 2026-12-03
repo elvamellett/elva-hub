@@ -296,9 +296,9 @@ setTimeout(function () {
   d.id = 'bootfail';
   d.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99999;background:#b3261e;color:#fff;padding:14px 18px;font:14px/1.6 -apple-system,"Segoe UI",Arial,sans-serif';
   var cut = !document.getElementById('df-eof'); // marker sits on the file's last line
-  d.innerHTML = '<b>\u26a0 The dashboard code did not start.</b> <span style="opacity:.85">(this file: version 115)</span><br>' +
+  d.innerHTML = '<b>\u26a0 The dashboard code did not start.</b> <span style="opacity:.85">(this file: version 116)</span><br>' +
     (cut
-      ? '<b>THIS COPY OF THE FILE IS CUT SHORT</b> \u2014 the end of the file never arrived. The full file is exactly <b>8442 lines</b> ending in &lt;/html&gt;. Delete everything in index.html and paste a complete copy \u2014 use the unzipped file Claude sent, never a preview window.'
+      ? '<b>THIS COPY OF THE FILE IS CUT SHORT</b> \u2014 the end of the file never arrived. The full file is exactly <b>8520 lines</b> ending in &lt;/html&gt;. Delete everything in index.html and paste a complete copy \u2014 use the unzipped file Claude sent, never a preview window.'
       : window.__bootErrors.length
         ? 'The file is complete but hit an error: <b>' + window.__bootErrors[0].replace(/</g, '&lt;') + '</b> \u2014 screenshot this bar and send it to Claude.'
         : 'The file is complete but never finished starting \u2014 screenshot this bar and send it to Claude.');
@@ -311,7 +311,7 @@ setTimeout(function () {
       <button id="menubtn" onclick="App.toggleMenu()">&#x2630; Menu</button></div>
     <nav id="nav"></nav>
     <div class="demo"><button id="resetbtn" onclick="App.resetDemo()">&#x21BA; Reset demo data</button>
-      <div style="text-align:center; margin-top:7px; font-size:.68rem; color:#7a5f6f; letter-spacing:.06em">version 115</div></div>
+      <div style="text-align:center; margin-top:7px; font-size:.68rem; color:#7a5f6f; letter-spacing:.06em">version 116</div></div>
   </aside>
   <main id="main"></main>
   <div id="modalroot"><div class="scrim" onclick="UI.closeModal()"></div><div class="box" id="modalbox"></div></div>
@@ -4811,7 +4811,7 @@ const INV_DEFAULT_TERMS = [
 // stored settings upgrade to the current wording automatically.
 const INV_TERMS_2026_V1 = INV_DEFAULT_TERMS.replace('finalizing', 'finalising').replace('personalized', 'personalised');
 const eurPlain = c => '\u20ac' + ((c / 100) % 1 ? (c / 100).toFixed(2) : String(Math.round(c / 100)));
-const APP_VERSION = parseInt('version 115'.replace(/\D/g, ''), 10);
+const APP_VERSION = parseInt('version 116'.replace(/\D/g, ''), 10);
 // Tap-to-call: phone numbers render as tel: links, so on a phone one tap
 // rings the customer straight from the dashboard.
 const telLink = ph => ph ? `<a class="plain" href="tel:${esc(String(ph).replace(/[^+\d]/g, ''))}" onclick="event.stopPropagation()">${esc(ph)}</a>` : '\u2014';
@@ -4935,17 +4935,18 @@ const Invoices = {
     const tpl = kind === 'balance' ? st.balanceTemplate : st.emailTemplate;
     const lastSent = kind === 'balance' ? (inv.balance && inv.balance.sentAt) : inv.sentAt;
     UI.modal(`
-      <h3>\u2709 Send ${kind === 'balance' ? 'remainder invoice' : 'invoice'} ${esc(vars.invoice_number)} ${Invoices.tag(inv)}</h3>
+      <h3>\ud83d\udcdd Review &amp; approve: ${kind === 'balance' ? 'remainder invoice' : 'invoice'} ${esc(vars.invoice_number)} ${Invoices.tag(inv)}</h3>
       ${kind === 'balance' ? `<p class="small muted" style="margin-top:0">The remainder invoice shows the same items, everything paid so far and ${Invoices.isPaid(inv) ? '<b>PAID IN FULL</b>' : 'the <b>' + eurPlain(Invoices.owing(inv)) + ' still to pay</b>'}.</p>` : ''}
       <div id="em-health" class="note info">Checking the email connection\u2026</div>
+      ${Invoices.approveBox(inv, kind)}
       <label class="f">To</label><input id="em-to" style="width:100%" value="${esc(inv.contact.email)}">
       <label class="f">Subject</label><input id="em-subject" style="width:100%" value="${esc(Invoices.fill(tpl.subject, vars))}">
       <label class="f">Message</label><textarea id="em-body" rows="9" style="width:100%">${esc(Invoices.fill(tpl.body, vars))}</textarea>
       ${lastSent ? `<p class="small muted">Last sent ${fmtDateTime(lastSent)}.</p>` : ''}
       <div class="modalfoot">
         <button onclick="UI.closeModal()">Cancel</button>
-        <button onclick="Invoices.sendEmail(true)">\ud83d\udce7 Send test to me</button>
-        <button class="primary" onclick="Invoices.sendEmail(false)">\u2709 Send to customer</button>
+        <button onclick="Invoices.sendEmail(true)">\ud83d\udce7 Send a test to me only</button>
+        <button class="primary" onclick="Invoices.sendEmail(false)">\u2713 Approve &amp; send</button>
       </div>`, true);
     Invoices._checkHealth();
   },
@@ -5037,22 +5038,28 @@ const Invoices = {
   },
   /* \u23f0 Remind everyone who still owes - one tap for a venue (or the
      invoice book's filter). Each gets her own remainder invoice attached. */
-  bulkRemindModal(invIds) {
+  // mode: 'reminder' (default) or 'invoice' (new invoices waiting for approval)
+  bulkRemindModal(invIds, mode) {
     if (!Invoices.unlocked() && !Invoices.unlock()) return;
-    const list = (invIds || []).map(id => (DB.invoices || []).find(i => i.id === id)).filter(i => i && !Invoices.isPaid(i) && !Invoices.isEmpty(i));
-    if (!list.length) { UI.toast('Nobody here owes anything \u2014 all paid up.'); return; }
+    const inv1 = mode === 'invoice';
+    Invoices._bulkMode = inv1 ? 'invoice' : 'reminder';
+    const list = (invIds || []).map(id => (DB.invoices || []).find(i => i.id === id))
+      .filter(i => i && !Invoices.isEmpty(i) && (inv1 ? !i.sentAt : !Invoices.isPaid(i)));
+    if (!list.length) { UI.toast(inv1 ? 'Nothing waiting to be sent.' : 'Nobody here owes anything \u2014 all paid up.'); return; }
     Invoices._bulk = list.map(i => i.id);
     const total = list.reduce((s2, i) => s2 + Invoices.owing(i), 0);
+    const from = Invoices.settings().emailTemplate.fromAddress || 'the dashboard account';
     UI.modal(`
-      <h3>\u23f0 Remind ${list.length} customer${list.length === 1 ? '' : 's'} who still owe${list.length === 1 ? 's' : ''} \u2014 ${eurPlain(total)}</h3>
+      <h3>\ud83d\udcdd Review &amp; approve: ${inv1 ? list.length + ' new invoice' + (list.length === 1 ? '' : 's') : list.length + ' payment reminder' + (list.length === 1 ? '' : 's') + ' \u2014 ' + eurPlain(total) + ' owed'}</h3>
       <div id="em-health" class="note info">Checking the email connection\u2026</div>
-      <p class="small muted" style="margin-top:0">Each one gets a friendly reminder with <b>her own remainder invoice attached as a PDF</b> (no link to open). Untick anyone you don\u2019t want to chase.</p>
+      <div class="note" style="border-left:5px solid #c77700; background:#fff7e8; color:#3d2a00">\ud83d\udcdd <b>Nothing is sent until you press \u2713 Approve &amp; send.</b> From <b>${esc(from)}</b>.
+        Each one gets ${inv1 ? 'her own invoice' : 'a friendly reminder with her own remainder invoice'} attached as a PDF. Untick anyone you don\u2019t want to email; \ud83d\udc41 shows her PDF.</div>
       <div class="tablewrap" style="max-height:42vh; overflow:auto"><table>
         <thead><tr><th></th><th>Customer</th><th class="num">Still owes</th><th>Last emailed</th></tr></thead>
         <tbody>${list.map(i => {
           const last = [i.sentAt, i.balance && i.balance.sentAt, i.remindedAt].filter(Boolean).sort().pop();
           return `<tr><td><input type="checkbox" class="br-pick" value="${i.id}" ${i.contact.email ? 'checked' : 'disabled'}></td>
-            <td><b>${esc(i.contact.name)}</b><br><span class="small muted">${esc(i.contact.email || 'no email on the invoice')}</span></td>
+            <td><b>${esc(i.contact.name)}</b> <a class="plain small" style="cursor:pointer" onclick="Invoices.previewTab('${i.id}', '${inv1 ? '' : 'balance'}')">\ud83d\udc41 PDF</a><br><span class="small muted">${esc(i.contact.email || 'no email on the invoice')}</span></td>
             <td class="num">${eurPlain(Invoices.owing(i))}</td>
             <td class="small">${last ? fmtDate(String(last).slice(0, 10)) : '<span class="muted">never</span>'}${i.remindedAt ? '<br><span class="muted">reminded ' + fmtDate(String(i.remindedAt).slice(0, 10)) + '</span>' : ''}</td></tr>`;
         }).join('')}</tbody></table></div>
@@ -5060,7 +5067,7 @@ const Invoices = {
       <div class="modalfoot">
         <button onclick="UI.closeModal()">Cancel</button>
         <button onclick="Invoices.bulkRemindSend(true)">\ud83d\udce7 Send me a test of the first</button>
-        <button class="primary" onclick="Invoices.bulkRemindSend(false)">\u23f0 Send reminders</button>
+        <button class="primary" onclick="Invoices.bulkRemindSend(false)">\u2713 Approve &amp; send ${inv1 ? 'invoices' : 'reminders'}</button>
       </div>`, true);
     Invoices._checkHealth();
   },
@@ -5072,18 +5079,22 @@ const Invoices = {
     const prog = document.getElementById('br-progress');
     const say = t => { if (prog) prog.innerHTML = t; };
     if (isTest) queue.length = 1;
+    const inv1 = Invoices._bulkMode === 'invoice';
     let done = 0, failed = [];
     const next = () => {
       if (!queue.length) {
         if (!isTest) { Store.save(); Invoices._push(); }
-        say(isTest ? '\u2705 Test sent to your own inbox \u2014 check it, then send for real.'
-          : '\u2705 <b>' + done + ' reminder' + (done === 1 ? '' : 's') + ' sent.</b>' + (failed.length ? ' \u26a0 Not sent: ' + failed.map(esc).join(', ') : ''));
-        if (!isTest) { App.route(); UI.toast('\u23f0 ' + done + ' reminder' + (done === 1 ? '' : 's') + ' sent' + (failed.length ? ' \u2014 ' + failed.length + ' failed' : '') + '.', 6000); }
+        const what = inv1 ? 'invoice' : 'reminder';
+        say(isTest ? '\u2705 Test sent to your own inbox \u2014 check it, then approve for real.'
+          : '\u2705 <b>' + done + ' ' + what + (done === 1 ? '' : 's') + ' sent.</b>' + (failed.length ? ' \u26a0 Not sent: ' + failed.map(esc).join(', ') : ''));
+        if (!isTest) { App.route(); UI.toast('\u2713 ' + done + ' ' + what + (done === 1 ? '' : 's') + ' approved and sent' + (failed.length ? ' \u2014 ' + failed.length + ' failed' : '') + '.', 6000); }
         return;
       }
       const inv = queue.shift();
-      const tx = Invoices.reminderText(inv);
-      Invoices.ensureBalance(inv);
+      const st = Invoices.settings();
+      const v1 = Invoices.emailVars(inv, '');
+      const tx = inv1 ? { subject: Invoices.fill(st.emailTemplate.subject, v1), body: Invoices.fill(st.emailTemplate.body, v1) } : Invoices.reminderText(inv);
+      if (!inv1) Invoices.ensureBalance(inv);
       say('Sending ' + (done + failed.length + 1) + ' of ' + (done + failed.length + queue.length + 1) + ' \u2014 ' + esc(inv.contact.name) + '\u2026');
       google.script.run
         .withSuccessHandler(res => {
@@ -5092,14 +5103,58 @@ const Invoices = {
           if (r.error) failed.push(inv.contact.name);
           else {
             done++;
-            if (!isTest) { inv.remindedAt = nowIso(); inv.balance.sentAt = inv.remindedAt; inv.updatedAt = nowIso(); Invoices.logSend(inv, 'reminder', inv.contact.email); }
+            if (!isTest && inv1) { inv.sentAt = nowIso(); inv.updatedAt = nowIso(); Invoices.logSend(inv, 'invoice', inv.contact.email); }
+            else if (!isTest) { inv.remindedAt = nowIso(); inv.balance.sentAt = inv.remindedAt; inv.updatedAt = nowIso(); Invoices.logSend(inv, 'reminder', inv.contact.email); }
           }
           next();
         })
         .withFailureHandler(() => { failed.push(inv.contact.name); next(); })
-        .sendInvoiceEmail(Gate.token(), JSON.stringify(Invoices._payload(inv, 'balance', inv.contact.email, tx.subject, tx.body, isTest)));
+        .sendInvoiceEmail(Gate.token(), JSON.stringify(Invoices._payload(inv, inv1 ? '' : 'balance', inv.contact.email, tx.subject, tx.body, isTest)));
     };
     next();
+  },
+  /* ---- Nothing goes out without Edelle's approval ----
+     Every email is sent only from a review screen she confirms with
+     "Approve & send". New invoices wait in "Waiting for your approval" on
+     the Emails page; overdue reminders are suggested there too. */
+  awaitingApproval() {
+    return (DB.invoices || []).filter(i => !Invoices.isEmpty(i) && !i.sentAt && !i.noEmail)
+      .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+  },
+  // Unpaid, invoice 1 already out, nothing emailed to her for 30+ days.
+  remindersDue() {
+    return (DB.invoices || []).filter(i => !Invoices.isEmpty(i) && i.sentAt && !Invoices.isPaid(i) && i.contact.email
+      && Invoices.daysSinceSent(i) >= 30 && !(i.remindSnooze && i.remindSnooze > todayStr()));
+  },
+  approveBox(inv, kind) {
+    const from = Invoices.settings().emailTemplate.fromAddress || 'the dashboard account';
+    return `<div class="note" style="border-left:5px solid #c77700; background:#fff7e8; color:#3d2a00">
+      \ud83d\udcdd <b>Review before it goes out.</b> Nothing is sent until you press <b>\u2713 Approve &amp; send</b>.<br>
+      <span class="small">From <b>${esc(from)}</b> \u00b7 attached: <b>${esc(Invoices.pdfName(inv, kind))}.pdf</b>
+      \u00b7 <a class="plain" style="cursor:pointer" onclick="Invoices.previewTab('${inv.id}', '${kind || ''}')">\ud83d\udc41 look at the PDF</a></span></div>`;
+  },
+  // The PDF in a new tab - the email being reviewed stays open here.
+  previewTab(invId, kind) {
+    const inv = (DB.invoices || []).find(i => i.id === invId) || InvDraft;
+    if (!inv) return;
+    const u = URL.createObjectURL(new Blob([Invoices.docHtml(inv, false, kind)], { type: 'text/html' }));
+    window.open(u, '_blank');
+    setTimeout(() => URL.revokeObjectURL(u), 60000);
+  },
+  dontEmail(invId) {
+    const inv = (DB.invoices || []).find(i => i.id === invId);
+    if (!inv || !confirm('Take ' + inv.contact.name + '\u2019s invoice off the approval list without emailing it? (e.g. handed over in person)')) return;
+    inv.noEmail = true; inv.updatedAt = nowIso();
+    Store.save(); Invoices._push(); App.route();
+  },
+  snoozeReminder(invId) {
+    const inv = (DB.invoices || []).find(i => i.id === invId);
+    if (!inv) return;
+    const d = new Date(Date.now() + 14 * 86400000);
+    inv.remindSnooze = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    inv.updatedAt = nowIso();
+    Store.save(); Invoices._push(); App.route();
+    UI.toast('No reminder suggested for ' + inv.contact.name + ' for 2 weeks.');
   },
   logSend(inv, kind, to) {
     inv.sendLog = (inv.sendLog || []).concat([{ at: nowIso(), kind, to: String(to || '') }]).slice(-30);
@@ -5369,7 +5424,8 @@ const Invoices = {
     InvDraft = JSON.parse(JSON.stringify(inv));
     Store.save(); Invoices._push();
     App.route(); // refresh status badge / paid button (the preview modal sits above and survives)
-    if (!silent) UI.toast('Invoice saved.');
+    if (!silent) UI.toast(!inv.sentAt && !inv.noEmail && !Invoices.isEmpty(inv)
+      ? 'Invoice saved \u2014 not emailed. It\u2019s waiting for your approval (\u2709 Emails page, or \u201cSend invoice 1\u201d here).' : 'Invoice saved.', 6000);
     return inv;
   },
   remove(custId) {
@@ -5623,16 +5679,17 @@ const Invoices = {
     const days = Invoices.daysSinceSent(inv);
     const { subject, body } = Invoices.reminderText(inv);
     UI.modal(`
-      <h3>\u23f0 Payment reminder \u2014 ${esc(vars.invoice_number)}</h3>
+      <h3>\ud83d\udcdd Review &amp; approve: payment reminder \u2014 ${esc(vars.invoice_number)}</h3>
       <p class="small muted" style="margin-top:0">${days} day${days === 1 ? '' : 's'} since the invoice ${inv.sentAt ? 'was emailed' : 'was created'}${inv.remindedAt ? ' \u00b7 last reminded ' + fmtDate(String(inv.remindedAt).slice(0, 10)) : ''}. Still owes <b>${eurPlain(Invoices.owing(inv))}</b> \u2014 her remainder invoice goes as a PDF attachment.</p>
       <div id="em-health" class="note info">Checking the email connection\u2026</div>
+      ${Invoices.approveBox(inv, 'balance')}
       <label class="f">To</label><input id="em-to" style="width:100%" value="${esc(inv.contact.email)}">
       <label class="f">Subject</label><input id="em-subject" style="width:100%" value="${esc(subject)}">
       <label class="f">Message</label><textarea id="em-body" rows="9" style="width:100%">${esc(body)}</textarea>
       <div class="modalfoot">
         <button onclick="UI.closeModal()">Cancel</button>
         <button onclick="Invoices.sendEmail(true)">\ud83d\udce7 Send test to me</button>
-        <button class="primary" onclick="Invoices.sendEmail(false)">\u2709 Send reminder</button>
+        <button class="primary" onclick="Invoices.sendEmail(false)">\u2713 Approve &amp; send reminder</button>
       </div>`, true);
     Invoices._checkHealth();
   },
@@ -6295,7 +6352,12 @@ const Mailbox = {
       .withFailureHandler(e => { Mailbox.err = String((e && e.message) || e); done(); })
       .mailSummary(Gate.token(), Mailbox.address());
   },
-  waiting() { const c = Mailbox.cache; return c && c.ok ? c.needsReply.length + c.bounces.length : 0; },
+  waiting() {
+    const c = Mailbox.cache;
+    let n = 0;
+    try { n = Invoices.awaitingApproval().length + Invoices.remindersDue().length; } catch (e) { /* boot */ }
+    return n + (c && c.ok ? c.needsReply.length + c.bounces.length : 0);
+  },
   badge() {
     const el = document.querySelector('#nav a[href="#/emails"] .cnt');
     if (el) el.textContent = Mailbox.waiting();
@@ -6346,8 +6408,8 @@ Pages.emails = () => {
   const events = Mailbox.sentEvents();
   const weekAgo = Date.now() - 7 * 86400000;
   const sent7 = events.filter(e => new Date(e.at).getTime() >= weekAgo).length;
-  const notSent = (DB.invoices || []).filter(i => !Invoices.isEmpty(i) && !i.sentAt)
-    .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+  const notSent = Invoices.awaitingApproval();
+  const due = Invoices.remindersDue();
   const kindLabel = { invoice: 'Invoice 1', balance: 'Remainder invoice', reminder: '\u23f0 Reminder' };
   // 14-day volume: emails sent (dashboard) and received (mailbox).
   const days = [];
@@ -6375,7 +6437,7 @@ Pages.emails = () => {
     ${status}
     <div class="statrow">
       <div class="stat"><div class="l">Sent last 7 days</div><div class="v">${sent7}</div></div>
-      <div class="stat${notSent.length ? '' : ' good'}"><div class="l">Invoices not sent yet</div><div class="v">${notSent.length}</div></div>
+      <div class="stat${notSent.length + due.length ? '' : ' good'}"><div class="l">Waiting for approval</div><div class="v">${notSent.length + due.length}</div></div>
       <div class="stat${ok && mb.needsReply.length ? '' : ' good'}"><div class="l">Replies waiting</div><div class="v">${ok ? mb.needsReply.length : '\u2014'}</div></div>
       <div class="stat${ok && mb.bounces.length ? '' : ' good'}"><div class="l">Not delivered</div><div class="v">${ok ? mb.bounces.length : '\u2014'}</div></div>
     </div>
@@ -6394,11 +6456,25 @@ Pages.emails = () => {
     ${ok && mb.bounces.length ? `<div class="card" style="margin-bottom:14px; border-left:5px solid var(--red)"><h2 style="margin-top:0">\u26a0 Not delivered (${mb.bounces.length})</h2>
       <p class="small muted" style="margin-top:0">These never reached the customer \u2014 usually a typo in the email address. Fix it on her invoice and send again.</p>
       <div class="tablewrap"><table><tbody>${mb.bounces.map(x => mailRow(x, true)).join('')}</tbody></table></div></div>` : ''}
-    ${notSent.length ? `<div class="card" style="margin-bottom:14px"><h2 style="margin-top:0">\ud83d\udce4 Invoices not sent yet (${notSent.length})</h2>
+    <div class="card" style="margin-bottom:14px; border-left:5px solid #c77700">
+      <h2 style="margin-top:0">\ud83d\udcdd Waiting for your approval (${notSent.length + due.length})</h2>
+      <p class="small muted" style="margin-top:0">Nothing on this list has been sent. Each email goes out only when you approve it \u2014 you see the message and the PDF first.</p>
+      ${notSent.length ? `<div class="flex" style="align-items:center; margin:6px 0"><b class="small">New invoices (${notSent.length})</b><span style="flex:1"></span>
+        ${notSent.filter(i => i.contact.email).length > 1 ? `<button class="small primary" onclick="Invoices.bulkRemindModal(${esc(JSON.stringify(notSent.filter(i => i.contact.email).map(i => i.id)))}, 'invoice')">\ud83d\udcdd Review &amp; approve all ${notSent.filter(i => i.contact.email).length}</button>` : ''}</div>
       <div class="tablewrap"><table><tbody>${notSent.map(i => `<tr>
         <td><a class="plain" href="#/customer/${i.customerId}"><b>${esc(i.contact.name)}</b></a><br><span class="small muted">${esc(i.contact.email || 'no email on the invoice')}</span></td>
-        <td class="small">${esc(Invoices.num(i))}</td><td>${Invoices.tag(i)}</td>
-        <td style="text-align:right">${i.contact.email ? `<button class="small primary" onclick="Invoices.sendModal('', '${i.customerId}')">\u2709 Send invoice 1</button>` : `<button class="small" onclick="Invoices.open('${i.customerId}')">\u270e Add email</button>`}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+        <td class="small">${esc(Invoices.num(i))}<br><span class="muted">made ${fmtDate(String(i.createdAt || '').slice(0, 10))}</span></td><td>${Invoices.tag(i)}</td>
+        <td style="text-align:right; white-space:nowrap">${i.contact.email ? `<button class="small primary" onclick="Invoices.sendModal('', '${i.customerId}')">\ud83d\udcdd Review &amp; approve</button>` : `<button class="small" onclick="Invoices.open('${i.customerId}')">\u270e Add email</button>`}
+          <button class="small" title="Don't email this one (e.g. handed over in person)" onclick="Invoices.dontEmail('${i.id}')">\u2715</button></td></tr>`).join('')}</tbody></table></div>` : ''}
+      ${due.length ? `<div class="flex" style="align-items:center; margin:12px 0 6px"><b class="small">Payment reminders suggested (${due.length}) \u2014 unpaid, nothing sent for 30+ days</b><span style="flex:1"></span>
+        ${due.length > 1 ? `<button class="small primary" onclick="Invoices.bulkRemindModal(${esc(JSON.stringify(due.map(i => i.id)))})">\ud83d\udcdd Review &amp; approve all ${due.length}</button>` : ''}</div>
+      <div class="tablewrap"><table><tbody>${due.map(i => `<tr>
+        <td><a class="plain" href="#/customer/${i.customerId}"><b>${esc(i.contact.name)}</b></a><br><span class="small muted">${esc(i.contact.email)}</span></td>
+        <td class="small">${Invoices.daysSinceSent(i)} days since the last email</td><td>${Invoices.tag(i)}</td>
+        <td style="text-align:right; white-space:nowrap"><button class="small primary" onclick="Invoices.reminderModal('${i.id}')">\ud83d\udcdd Review &amp; approve</button>
+          <button class="small" title="Don't suggest a reminder for 2 weeks" onclick="Invoices.snoozeReminder('${i.id}')">\u23f8 2 weeks</button></td></tr>`).join('')}</tbody></table></div>` : ''}
+      ${notSent.length + due.length ? '' : '<p class="small muted" style="margin:0">\u2705 All clear \u2014 nothing waiting.</p>'}
+    </div>
     <div class="card"><h2 style="margin-top:0">\ud83d\udce8 Sent (${events.length})</h2>
       ${events.length ? `<div class="tablewrap"><table>
         <thead><tr><th>When</th><th>Customer</th><th>What</th><th>To</th><th>Now</th></tr></thead>
@@ -7477,6 +7553,8 @@ Pages.invoice = (custId) => {
         <button onclick="Invoices.sendModal('balance')">\u2709 Send remainder invoice</button>` : ''}
       </div>
     </div>
+    ${existing && !existing.sentAt && !existing.noEmail && !Invoices.isEmpty(existing) ? `<div class="note" style="border-left:5px solid #c77700; background:#fff7e8; color:#3d2a00">\ud83d\udcdd <b>Not emailed yet</b> \u2014 it\u2019s waiting for your approval. Nothing goes to the customer until you approve it.
+      <button class="small primary" onclick="Invoices.sendModal()">\ud83d\udcdd Review &amp; approve</button></div>` : ''}
     <div id="inv-clash">${Invoices.clashBanner(inv)}</div>
     <p class="sub">Invoice 1 #: <b id="inv-num-preview">${esc(inv.code + ' - ' + inv.contact.name + ' - ' + inv.seq)}</b>${existing && existing.sentAt ? ' \u00b7 <span class="badge b-teal">\u2709 sent ' + fmtDateTime(existing.sentAt) + '</span>' : ''}
       ${existing && !Invoices.isEmpty(existing) ? '<br>Remainder invoice #: <b>' + esc(Invoices.balNum(existing)) + '</b>' + (existing.balance && existing.balance.sentAt ? ' \u00b7 <span class="badge b-teal">\u2709 sent ' + fmtDateTime(existing.balance.sentAt) + '</span>' : ' <span class="muted">\u00b7 not sent yet</span>') : ''}</p>

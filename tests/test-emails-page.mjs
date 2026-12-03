@@ -33,7 +33,7 @@ await page.addInitScript(() => {
 });
 await page.goto('file:///home/user/elva-hub/darcybow-dashboard.html', { waitUntil: 'domcontentloaded' });
 await page.waitForTimeout(1200);
-check('version stamp is 115', (await page.content()).includes('version 115'));
+check('version stamp is 116', (await page.content()).includes('version 116'));
 await page.evaluate(() => {
   LiveSync.applyPayload({
     customers: [[1, 'Sinead', 'Pigott'], [2, 'Paula', 'Paid'], [3, 'Olive', 'Owes']].map(([id, f, l]) => ({ id, first_name: f, last_name: l, email: f.toLowerCase() + '@example.com', phone: '', created_at: '2026-09-01T10:00:00Z' })),
@@ -56,11 +56,11 @@ await page.evaluate(() => { location.hash = '#/emails'; });
 await page.waitForTimeout(800);
 let t = await page.textContent('#main');
 check('connected strip names invoices@darcybow.ie', t.includes('Connected') && t.includes('invoices@darcybow.ie'));
-check('tiles: sent 2 this week, 1 not sent, 1 reply waiting, 1 not delivered',
-  /Sent last 7 days\s*2/.test(t) && /Invoices not sent yet\s*1/.test(t) && /Replies waiting\s*1/.test(t) && /Not delivered\s*1/.test(t));
+check('tiles: sent 2 this week, 1 waiting for approval, 1 reply waiting, 1 not delivered',
+  /Sent last 7 days\s*2/.test(t) && /Waiting for approval\s*1/.test(t) && /Replies waiting\s*1/.test(t) && /Not delivered\s*1/.test(t));
 check('reply waiting: Sinead linked to her customer page, with her words', t.includes('Can I pay in two parts?') && await page.evaluate(() => !![...document.querySelectorAll('#main a')].find(a => a.textContent === 'Sinead Pigott' && a.getAttribute('href') === '#/customer/sc1')));
 check('bounce shown as not delivered', t.includes('not delivered') && t.includes('olive@typo.ie'));
-check('Olive listed under "Invoices not sent yet" with a send button', t.includes('Invoices not sent yet (1)') && t.includes('Send invoice 1'));
+check('Olive listed under "Waiting for your approval" with Review & approve', t.includes('Waiting for your approval (1)') && t.includes('Review & approve'));
 check('sent log lists both invoices', t.includes('Sent (2)') && (t.match(/Invoice 1/g) || []).length >= 2);
 check('14-day volume chart drawn', (await page.$$('#main div[title*=" sent, "]')).length === 14);
 await page.screenshot({ path: 'emails-page.png', fullPage: true });
@@ -72,7 +72,7 @@ await page.waitForTimeout(500);
 await page.evaluate(() => { location.hash = '#/emails'; App.route(); });
 await page.waitForTimeout(300);
 t = await page.textContent('#main');
-check('after sending: not-sent list empty, log shows 3', !t.includes('Invoices not sent yet (') && t.includes('Sent (3)'));
+check('after approving: approval list clear, log shows 3', t.includes('Waiting for your approval (0)') && t.includes('All clear') && t.includes('Sent (3)'));
 check('the send is logged on the invoice (to + kind)', await page.evaluate(() => { const l = Invoices.invFor('sc3').sendLog || []; return l.length === 1 && l[0].kind === 'invoice' && l[0].to === 'olive@example.com'; }));
 // Done archives
 await page.evaluate(() => Mailbox.done('t1'));

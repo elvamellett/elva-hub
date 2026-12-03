@@ -25,7 +25,7 @@ await page.addInitScript(() => {
 });
 await page.goto('file:///home/user/elva-hub/darcybow-dashboard.html', { waitUntil: 'domcontentloaded' });
 await page.waitForTimeout(1200);
-check('version stamp is 115', (await page.content()).includes('version 115'));
+check('version stamp is 116', (await page.content()).includes('version 116'));
 const day = new Date(Date.now() + 9 * 86400000).toISOString().slice(0, 10);
 const MDY = new Date(day + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 await page.evaluate(([MDY]) => {
@@ -74,7 +74,7 @@ await page.evaluate(() => { window.__posts = []; App.route(); });
 await page.waitForTimeout(300);
 await page.click('text=Remind everyone who still owes');
 await page.waitForTimeout(300);
-check('bulk window lists the 2 who owe (€950)', (await page.textContent('#modalbox')).includes('Remind 2 customers') && (await page.textContent('#modalbox')).includes('€950'));
+check('bulk window: review & approve 2 reminders (€950 owed)', (await page.textContent('#modalbox')).includes('2 payment reminders') && (await page.textContent('#modalbox')).includes('€950 owed') && (await page.textContent('#modalbox')).includes('Approve & send reminders'));
 await page.evaluate(() => Invoices.bulkRemindSend(false));
 await page.waitForTimeout(1200);
 const p2 = await page.evaluate(() => window.__posts.filter(x => x.fn === 'sendInvoiceEmail').map(x => JSON.parse(x.args[1])));

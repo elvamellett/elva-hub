@@ -17,7 +17,7 @@ await page.addInitScript(() => {
 });
 await page.goto('file:///home/user/elva-hub/darcybow-dashboard.html', { waitUntil: 'domcontentloaded' });
 await page.waitForTimeout(1500);
-check('version stamp is 115', (await page.content()).includes('version 115'));
+check('version stamp is 116', (await page.content()).includes('version 116'));
 // First try fails, the automatic retry is 12s later - force the final failure now.
 await page.evaluate(() => { LiveSync._retried = true; LiveSync.syncing = false; LiveSync.sync(); });
 await page.waitForTimeout(800);
