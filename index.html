@@ -296,9 +296,9 @@ setTimeout(function () {
   d.id = 'bootfail';
   d.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99999;background:#b3261e;color:#fff;padding:14px 18px;font:14px/1.6 -apple-system,"Segoe UI",Arial,sans-serif';
   var cut = !document.getElementById('df-eof'); // marker sits on the file's last line
-  d.innerHTML = '<b>\u26a0 The dashboard code did not start.</b> <span style="opacity:.85">(this file: version 116)</span><br>' +
+  d.innerHTML = '<b>\u26a0 The dashboard code did not start.</b> <span style="opacity:.85">(this file: version 117)</span><br>' +
     (cut
-      ? '<b>THIS COPY OF THE FILE IS CUT SHORT</b> \u2014 the end of the file never arrived. The full file is exactly <b>8520 lines</b> ending in &lt;/html&gt;. Delete everything in index.html and paste a complete copy \u2014 use the unzipped file Claude sent, never a preview window.'
+      ? '<b>THIS COPY OF THE FILE IS CUT SHORT</b> \u2014 the end of the file never arrived. The full file is exactly <b>8566 lines</b> ending in &lt;/html&gt;. Delete everything in index.html and paste a complete copy \u2014 use the unzipped file Claude sent, never a preview window.'
       : window.__bootErrors.length
         ? 'The file is complete but hit an error: <b>' + window.__bootErrors[0].replace(/</g, '&lt;') + '</b> \u2014 screenshot this bar and send it to Claude.'
         : 'The file is complete but never finished starting \u2014 screenshot this bar and send it to Claude.');
@@ -311,7 +311,7 @@ setTimeout(function () {
       <button id="menubtn" onclick="App.toggleMenu()">&#x2630; Menu</button></div>
     <nav id="nav"></nav>
     <div class="demo"><button id="resetbtn" onclick="App.resetDemo()">&#x21BA; Reset demo data</button>
-      <div style="text-align:center; margin-top:7px; font-size:.68rem; color:#7a5f6f; letter-spacing:.06em">version 116</div></div>
+      <div style="text-align:center; margin-top:7px; font-size:.68rem; color:#7a5f6f; letter-spacing:.06em">version 117</div></div>
   </aside>
   <main id="main"></main>
   <div id="modalroot"><div class="scrim" onclick="UI.closeModal()"></div><div class="box" id="modalbox"></div></div>
@@ -3479,6 +3479,32 @@ const ImportService = {
     if (kept) st.raw = ImportService._csvText(headers, st.records);
     return kept;
   },
+  /* The uploaded export goes to the shared copy in Google Drive so every
+     device gets it. Until Google CONFIRMS it, this device keeps its own
+     newer copy and never lets a sync replace it with the older shared one
+     (that is what put Hilary Andrews back on her old slot). */
+  shareBook(text, quiet) {
+    if (typeof LiveSync === 'undefined' || !LiveSync.available() || !text) return;
+    const fail = why => {
+      DB.bookingsPending = Object.assign({}, DB.bookingsPending || { at: nowIso() }, { error: why, triedAt: nowIso() });
+      Store.save();
+      if (!quiet) UI.err(new Error('The booking export is updated on THIS device, but it couldn\u2019t be shared with the other devices yet: ' + why + ' \u2014 the dashboard keeps it and tries again on every sync.'));
+      if (/^#\/(import|dashboard)/.test(location.hash || '#/dashboard')) App.route();
+    };
+    google.script.run
+      .withSuccessHandler(res => {
+        let r = {};
+        try { r = JSON.parse(res); } catch (e) { r = { error: 'the server replied strangely' }; }
+        if (r.error || !r.ok) { fail(r.error || 'no confirmation from Google'); return; }
+        delete DB.bookingsPending;
+        DB.bookingsSharedAt = r.at || nowIso();
+        Store.save();
+        if (!quiet) UI.toast('\u2713 Booking export shared \u2014 every device gets it on its next sync.', 5000);
+        if (/^#\/(import|dashboard)/.test(location.hash || '#/dashboard')) App.route();
+      })
+      .withFailureHandler(e => fail(String((e && e.message) || e)))
+      .saveBookingsCsv(Gate.token(), text);
+  },
   _col(headers, ...cands) {
     for (const cand of cands) { const h = headers.find(x => x.toLowerCase() === cand); if (h) return h; }
     for (const cand of cands) { const h = headers.find(x => x.toLowerCase().includes(cand)); if (h) return h; }
@@ -3964,7 +3990,9 @@ const ImportService = {
     // Manually imported here \u2192 store the export centrally so every other
     // browser opening the dashboard link receives it on its next sync.
     if (!fromServer && rawCsv && LiveSync.available()) {
-      try { google.script.run.saveBookingsCsv(Gate.token(), rawCsv); } catch (e) { /* non-fatal */ }
+      DB.bookingsPending = { at: nowIso() };
+      Store.save();
+      ImportService.shareBook(rawCsv, false);
     }
   },
   preview() {
@@ -4638,10 +4666,19 @@ const LiveSync = {
     Store.save();
     // Replay the centrally stored Appointly export (put there by whoever
     // imported it last) so this browser has the bookings and answers too.
-    if (p.bookingsCsv) {
+    let shared = p.bookingsCsv || '';
+    if (DB.bookingsPending) {
+      const mine = ImportService._bookGet();
+      const centralNewer = p.bookingsCsvAt && String(p.bookingsCsvAt) > String(DB.bookingsPending.at);
+      if (mine && !centralNewer) {
+        shared = mine; // this device's upload is the newest - keep it, and share it again
+        setTimeout(() => ImportService.shareBook(mine, true), 1500);
+      } else delete DB.bookingsPending; // another device shared something newer since
+    }
+    if (shared) {
       try {
-        ImportService._bookSet(p.bookingsCsv);
-        const parsed = parseCsv(p.bookingsCsv);
+        ImportService._bookSet(shared);
+        const parsed = parseCsv(shared);
         if (parsed.records.length) {
           ImportService.state.appointly = { name: 'shared bookings', raw: '', headers: parsed.headers, records: parsed.records };
           ImportService.mergeAppointly(true);
@@ -4732,6 +4769,10 @@ Pages.importPage = () => {
              4. Deploy \u2192 Manage deployments \u2192 \u270f \u2192 New version \u2192 Deploy, then press Sync here \u2014 this box turns green.</div>`
           : ''}
       ${DB.scopeWarning ? `<div class="note err">\u26a0 ${esc(DB.scopeWarning)}</div>` : ''}
+      ${DB.bookingsPending ? `<div class="note err">\u26a0 <b>Your last booking export hasn\u2019t reached the other devices yet</b> (uploaded ${fmtDateTime(DB.bookingsPending.at)}).
+        This device keeps it and tries again on every sync.${DB.bookingsPending.error ? ' Google said: <b>' + esc(DB.bookingsPending.error) + '</b>' : ''}
+        <button class="small primary" onclick="ImportService.shareBook(ImportService._bookGet(), false)">\u27f3 Share it now</button></div>`
+        : DB.bookingsSharedAt ? `<div class="small muted" style="margin-bottom:8px">\u2713 Booking export shared with every device ${fmtDateTime(DB.bookingsSharedAt)}.</div>` : ''}
       <button class="primary" onclick="LiveSync.sync()">\u27f3 Sync from Shopify now</button>
       <button onclick="LiveSync.report()" style="margin-left:8px">\ud83d\udd0d Booking data report</button>
       <button onclick="LiveSync.testServer()" style="margin-left:8px" title="Opens the Google web app in a new tab">\ud83d\udd0e Test the Google server</button>
@@ -4811,7 +4852,7 @@ const INV_DEFAULT_TERMS = [
 // stored settings upgrade to the current wording automatically.
 const INV_TERMS_2026_V1 = INV_DEFAULT_TERMS.replace('finalizing', 'finalising').replace('personalized', 'personalised');
 const eurPlain = c => '\u20ac' + ((c / 100) % 1 ? (c / 100).toFixed(2) : String(Math.round(c / 100)));
-const APP_VERSION = parseInt('version 116'.replace(/\D/g, ''), 10);
+const APP_VERSION = parseInt('version 117'.replace(/\D/g, ''), 10);
 // Tap-to-call: phone numbers render as tel: links, so on a phone one tap
 // rings the customer straight from the dashboard.
 const telLink = ph => ph ? `<a class="plain" href="tel:${esc(String(ph).replace(/[^+\d]/g, ''))}" onclick="event.stopPropagation()">${esc(ph)}</a>` : '\u2014';
@@ -7912,7 +7953,12 @@ const Actions = {
     DB.manualBookings = DB.manualBookings || [];
     DB.manualBookings.push({ id: uid(), custId: c.id, email: custEmail(c), phone: ImportService._phoneKey(c.phone),
       name: c.name, eventHotel: occasion + ' \u2014 ' + v.venue, date,
-      time: (document.getElementById('bk-time') || { value: '' }).value || '',
+      time: (() => {
+        let tm = (document.getElementById('bk-time') || { value: '' }).value || '';
+        const h = parseInt(tm, 10);
+        if (tm && h >= 1 && h < 8 && confirm(tm + ' is in the early morning \u2014 did you mean ' + String(h + 12) + tm.slice(2) + ' (' + h + 'pm)?')) tm = String(h + 12) + tm.slice(2);
+        return tm;
+      })(),
       staff: String((document.getElementById('bk-staff') || { value: '' }).value || '').trim(), at: nowIso() });
     applyManualBookings();
     Store.save();
