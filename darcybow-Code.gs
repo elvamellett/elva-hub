@@ -195,11 +195,11 @@ function syncShopify(siteTok) {
       }
     } catch (eScopes) { /* scope probe is best-effort */ }
     var base = 'https://' + store + '/admin/api/2024-10/';
-    var bookingsCsv = '', schoolsJson = '', invoicesJson = '', notesJson = '', staffJson = '';
+    var bookingsCsv = '', bookingsCsvAt = '', schoolsJson = '', invoicesJson = '', notesJson = '', staffJson = '';
     var central = { ok: false, reason: '' };
     try {
       var files = DriveApp.getFilesByName(BOOKINGS_FILE_);
-      if (files.hasNext()) bookingsCsv = files.next().getBlob().getDataAsString();
+      if (files.hasNext()) { var bf = files.next(); bookingsCsv = bf.getBlob().getDataAsString(); bookingsCsvAt = bf.getLastUpdated().toISOString(); }
       var sFiles = DriveApp.getFilesByName(SCHOOLS_FILE_);
       if (sFiles.hasNext()) schoolsJson = sFiles.next().getBlob().getDataAsString();
       var iFiles = DriveApp.getFilesByName(INVOICES_FILE_);
@@ -251,6 +251,7 @@ function syncShopify(siteTok) {
       products: fetchCatalogue_(store),
       store: store,
       bookingsCsv: bookingsCsv,
+      bookingsCsvAt: bookingsCsvAt,
       schoolsJson: schoolsJson,
       invoicesJson: invoicesJson,
       notesJson: notesJson,
@@ -310,9 +311,13 @@ function saveBookingsCsv(siteTok, text) {
   gate_(siteTok);
   try {
     var files = DriveApp.getFilesByName(BOOKINGS_FILE_);
-    if (files.hasNext()) files.next().setContent(text);
-    else DriveApp.createFile(BOOKINGS_FILE_, text, 'text/csv');
-    return JSON.stringify({ ok: true });
+    var f;
+    if (files.hasNext()) { f = files.next(); f.setContent(text); }
+    else f = DriveApp.createFile(BOOKINGS_FILE_, text, 'text/csv');
+    // Read it back: the dashboard only calls it shared once it really is.
+    var back = f.getBlob().getDataAsString();
+    if (back.length !== String(text).length) return JSON.stringify({ error: 'Drive kept ' + back.length + ' of ' + String(text).length + ' characters.' });
+    return JSON.stringify({ ok: true, at: f.getLastUpdated().toISOString(), size: back.length });
   } catch (e) {
     return JSON.stringify({ error: String((e && e.message) || e) });
   }

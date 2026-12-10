@@ -33,7 +33,7 @@ await page.addInitScript(() => {
 });
 await page.goto('file:///home/user/elva-hub/darcybow-dashboard.html', { waitUntil: 'domcontentloaded' });
 await page.waitForTimeout(1200);
-check('version stamp is 116', (await page.content()).includes('version 116'));
+check('version stamp is 117', (await page.content()).includes('version 117'));
 await page.evaluate(() => {
   LiveSync.applyPayload({
     customers: [[1, 'Sinead', 'Pigott'], [2, 'Paula', 'Paid'], [3, 'Olive', 'Owes']].map(([id, f, l]) => ({ id, first_name: f, last_name: l, email: f.toLowerCase() + '@example.com', phone: '', created_at: '2026-09-01T10:00:00Z' })),
