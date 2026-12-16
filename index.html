@@ -391,6 +391,8 @@ table.tbl{width:100%;border-collapse:collapse;font-size:12px}
 .prow.live{outline:2px solid #9CC9FF}
 .prow.past,.prow.done{opacity:.6}.prow.done .pn{text-decoration:line-through}
 .plan .chatin{margin-top:10px}
+.dcard{background:#FFFDF7;border:1px solid rgba(27,27,27,.2);border-radius:10px;padding:10px 12px;margin-top:10px;color:#1B1B1B}
+.dcard .dbody{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px}
 </style>
 </head>
 <body>
@@ -1488,7 +1490,8 @@ When you plan or review a day, add at most two short suggestions that really hel
 - Before a trip, birthday, party or deadline: what needs doing beforehand, and when there is time for it.
 - Near the end of the internship: thank-you notes for the team and a present for her manager, with enough time to buy and write them.
 - Tasks that keep slipping: suggest a set time, or dropping them.
-You cannot see her email or files and you cannot send messages. Draft the text for her to send. If she asks about email, say so plainly. Connecting a work email or drive would need her employer's IT team to agree first.
+Use draft_message for every email or text you write for her. You cannot send anything.
+You cannot see her email, her files or her past chats in the main Claude app. When a request needs those ("follow up with Nine on what we said", "what did Cristin reply", "save it in my drafts", "change the Hub itself"), use hand_to_claude. If you already have enough to write a good draft, write it and skip the hand-over. Connecting a work email or drive would need her employer's IT team to agree first.
 
 STYLE
 Short and direct: plain words, no filler, no long paragraphs, no flattery. Short bullet lists and **bold** are fine; no tables or headings. Messages you draft for her should be warm, plain and factual, and should not end on a tagline.`;
@@ -1510,6 +1513,8 @@ const HUB_TOOLS=[
   {name:'set_priority',description:'Put a task in the Top 3 for today or this week.',input_schema:obj({scope:{type:'string',enum:['today','week']},slot:{type:'integer',description:'1, 2 or 3'},name:str('Task name')},['scope','slot','name'])},
   {name:'hub_update',description:'Other Hub changes. "do" is one of: set_one_goal {text}; add_goal {scope: month|quarter, area: life|suede|money, text}; add_step {goal, text}; add_habit {name}; add_routine {which: morning|night, text}; add_note {title, body}; add_assignment {module, title, due, weight}; add_client {name, stage, value, note}; set_client_stage {name, stage}; add_invoice {client, amount, due}. Client stages: Enquiry, Discovery, Proposal, Active, Delivered, Retainer.',input_schema:{type:'object',properties:{do:{type:'string',enum:['set_one_goal','add_goal','add_step','add_habit','add_routine','add_note','add_assignment','add_client','set_client_stage','add_invoice']}},required:['do'],additionalProperties:true}},
   {name:'read_note',description:'Read a Hub note in full.',input_schema:obj({title:str('Note title or part of it')},['title'])},
+  {name:'draft_message',description:'Write an email or text for her to send. It appears as a card with a button that opens it ready to send in Gmail, Messages or WhatsApp. Nothing is sent. Do not repeat the draft in your reply.',input_schema:obj({channel:{type:'string',enum:['email','text','whatsapp']},to_name:str('Who it is for'),to:str('Email address or phone number, only if it is in her data; never guess'),subject:str('Email subject'),body:str('The full message')},['channel','to_name','body'])},
+  {name:'hand_to_claude',description:'Hand a job to her main Claude app, which can search her past Claude chats, read her Gmail and Drive, save real Gmail drafts and edit the Elva Hub website code. Shows a button that opens it with your instructions filled in. Use it when the job needs any of those.',input_schema:obj({label:str('Short button text, e.g. "Find what we said to Nine"'),prompt:str('Complete instructions, with all the context it needs, written as if from her')},['label','prompt'])},
   {name:'remember',description:'Save one lasting fact or preference about her for future chats.',input_schema:obj({text:str('One short sentence')},['text'])},
   {name:'forget',description:'Remove something saved with remember.',input_schema:obj({text:str('Words from the saved line')},['text'])},
 ];
@@ -1529,7 +1534,16 @@ function taskFields(t,a){
   if(a.place!==undefined)t.place=String(a.place).trim();
   if(a.done!==undefined){t.done=!!a.done;t.doneAt=a.done?new Date().toISOString():'';}
 }
-async function runTool(name,a,log){
+// ── Cards under a reply: drafts to send, and jobs to hand to her main Claude app ──
+function cardLink(c){const q=encodeURIComponent;
+  if(c.kind==='email')return`https://mail.google.com/mail/?view=cm&fs=1&to=${q(c.to)}&su=${q(c.subject)}&body=${q(c.body)}`;
+  if(c.kind==='whatsapp')return`https://wa.me/${c.to.replace(/\D/g,'')}?text=${q(c.body)}`;
+  if(c.kind==='text')return`sms:${c.to.replace(/[^\d+]/g,'')}${isIOS||/Mac/.test(navigator.platform)?'&':'?'}body=${q(c.body)}`;
+  return`https://claude.ai/new?q=${q(c.body)}`;}
+const CARD_BTN={email:'Open in Gmail',whatsapp:'Open in WhatsApp',text:'Open in Messages',claude:'Open in Claude'};
+function cardHtml(c,mi,ci){return`<div class="dcard"><div class="eyebrow">${c.kind==='claude'?'FOR YOUR MAIN CLAUDE':`DRAFT ${c.kind==='email'?'EMAIL':c.kind==='text'?'TEXT':'WHATSAPP'} TO ${esc(c.name.toUpperCase())}`}</div>${c.kind==='claude'?`<b>${esc(c.name)}</b>`:''}${c.subject?`<b>${esc(c.subject)}</b>`:''}<div class="dbody">${esc(c.body)}</div><div class="mact" style="margin:8px 0 0;justify-content:flex-start"><a class="btn sky sm" style="text-decoration:none" target="_blank" rel="noopener" href="${esc(cardLink(c))}">${CARD_BTN[c.kind]}</a><button class="btn ghost sm" onclick="copyCard(${mi},${ci})">Copy</button></div></div>`;}
+async function copyCard(mi,ci){try{await navigator.clipboard.writeText(S.chat[mi].cards[ci].body);toast('Copied');}catch(e){toast('Could not copy. Press and hold the text instead.');}}
+async function runTool(name,a,log,cards){
   switch(name){
     case 'get_calendar':{if(!okDay(a.from)||!okDay(a.to)||a.to<a.from)throw new Error('Use '+YMD+' dates, from before to');
       const n=Math.round((fromKey(a.to)-fromKey(a.from))/864e5)+1;if(n>62)throw new Error('Ask for 62 days or fewer');
@@ -1570,6 +1584,8 @@ async function runTool(name,a,log){
     case 'set_priority':{const r=applyActions([{do:'set_priority',...a}]);log.push(...r);return r.join('; ');}
     case 'hub_update':{const r=applyActions([a]);log.push(...r);return r.join('; ')||'Nothing changed.';}
     case 'read_note':{const n=S.notes.find(x=>x.title.toLowerCase().includes(String(a.title).toLowerCase()));return n?n.title+' ('+n.date+')\n'+n.body:'No note with that title.';}
+    case 'draft_message':{if(!a.body)throw new Error('The message is empty');cards.push({kind:a.channel,name:String(a.to_name||''),to:String(a.to||''),subject:String(a.subject||''),body:String(a.body)});return 'Shown to her as a card. Not sent.'+(a.channel==='email'&&!a.to?' There is no address on it, so she has to pick the person in Gmail.':'');}
+    case 'hand_to_claude':{if(!a.prompt)throw new Error('Needs instructions');cards.push({kind:'claude',name:String(a.label||'Open in Claude'),body:String(a.prompt)});return 'Button shown. The job has not been done yet: she has to tap it and send it.';}
     case 'remember':{const t=String(a.text||'').trim();if(!t)throw new Error('Nothing to save');S.memory=S.memory||[];if(!S.memory.some(m=>m.t===t))S.memory.push({id:uid(),t});save();log.push('Remembered: '+t);return 'Saved.';}
     case 'forget':{const q=String(a.text||'').trim().toLowerCase();const m=q&&(S.memory||[]).find(x=>x.t.toLowerCase().includes(q));if(!m)return 'Nothing saved matches that.';S.memory=S.memory.filter(x=>x!==m);save();log.push('Forgot: '+m.t);return 'Removed: '+m.t;}
   }
@@ -1682,7 +1698,7 @@ function rClaude(){
   return`<div class="title"><h1>Claude</h1><span class="sub">${conn?'can plan your day, change your calendar and tasks, and look things up':'not connected yet'}</span><span class="spacer"></span><button class="pill" onclick="if(confirm('Clear this chat?')){S.chat=[];save();render()}">Clear</button></div>
   ${conn?'':'<div class="card" style="margin-bottom:14px;border-left:5px solid #C8742B"><b>Set-up needed.</b> <span class="small">Deploy <code>worker-claude.js</code> to Cloudflare, add the two secrets, then paste the Worker URL and token in <span class="link" onclick="nav(\'settings\')">Settings → Claude</span>.</span></div>'}
   <div class="card chat"><div class="qp">${qp.map(x=>`<span class="chip" onclick="sendChat(${esc(JSON.stringify(x))})">${x}</span>`).join('')}</div>
-    <div class="msgs" id="msgs">${S.chat.length?S.chat.map(m=>`<div class="msg ${m.role==='user'?'u':'a'}">${fmtMd(m.content)}${m.added?`<span class="added">${m.added.map(esc).join('<br>')}</span>`:''}</div>`).join(''):'<div class="empty">Tell me your plan for the day, ask me to change your calendar, or pick a prompt above.</div>'}${chatBusy?`<div class="msg a thinking">${esc(chatStep||'Thinking…')}</div>`:''}</div>
+    <div class="msgs" id="msgs">${S.chat.length?S.chat.map((m,mi)=>`<div class="msg ${m.role==='user'?'u':'a'}">${fmtMd(m.content)}${m.added?`<span class="added">${m.added.map(esc).join('<br>')}</span>`:''}${(m.cards||[]).map((c,ci)=>cardHtml(c,mi,ci)).join('')}</div>`).join(''):'<div class="empty">Tell me your plan for the day, ask me to change your calendar, or pick a prompt above.</div>'}${chatBusy?`<div class="msg a thinking">${esc(chatStep||'Thinking…')}</div>`:''}</div>
     <div class="chatin"><textarea id="chatIn" oninput="chatDraft=this.value" placeholder="Message Claude" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendChat()}"></textarea><button class="btn sky" onclick="sendChat()" ${chatBusy?'disabled':''}>Send</button></div></div>`;
 }
 function fmtMd(t){return esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/^- /gm,'• ');}
@@ -1691,12 +1707,12 @@ const STEP={get_calendar:'Checking your calendar…',create_event:'Updating your
 async function sendChat(text){
   const inp=$('chatIn');const v=(text||inp&&inp.value||'').trim();if(!v||chatBusy)return;if(inp)inp.value='';chatDraft='';
   S.chat.push({role:'user',content:v});S.chat=S.chat.slice(-40);chatBusy=true;chatStep='';save();render();scrollMsgs();
-  const log=[];let reply='';
+  const log=[],cards=[];let reply='';
   try{
     // past turns as plain text; what Claude changed last time goes in front of her next message
     const msgs=[];let did='';
     S.chat.filter(m=>!m.error).forEach(m=>{if(!msgs.length&&m.role!=='user')return;
-      if(m.role==='user'){msgs.push({role:'user',content:(did?`<hub_log>Already changed in the Hub: ${did}</hub_log>\n`:'')+m.content});did='';}else{msgs.push({role:'assistant',content:m.content});did=(m.added||[]).join('; ');}});
+      if(m.role==='user'){msgs.push({role:'user',content:(did?`<hub_log>Already done last turn: ${did}</hub_log>\n`:'')+m.content});did='';}else{msgs.push({role:'assistant',content:m.content});did=[...(m.added||[]),...(m.cards||[]).map(c=>c.kind==='claude'?'offered to hand over: '+c.name:`showed her a draft ${c.kind} to ${c.name}: ${c.subject?c.subject+' | ':''}${c.body}`)].join('; ');}});
     const system=[{type:'text',text:SYSTEM,cache_control:{type:'ephemeral'}},{type:'text',text:'HER CURRENT HUB DATA\n'+hubContext(),cache_control:{type:'ephemeral'}}];
     let web=true;
     for(let i=0;i<16;i++){
@@ -1710,14 +1726,14 @@ async function sendChat(text){
       if(d.stop_reason!=='tool_use'||!uses.length){if(d.stop_reason==='max_tokens')reply+='\n\n(That reply was cut off. Ask me to continue.)';if(d.stop_reason==='refusal'&&!reply)reply='I can\u2019t help with that one.';break;}
       const results=[];
       for(const u of uses){chatStep=STEP[u.name]||'Updating your Hub…';render();scrollMsgs();
-        let out,bad=false;try{out=await runTool(u.name,u.input||{},log);}catch(e){out=e.message;bad=true;}
+        let out,bad=false;try{out=await runTool(u.name,u.input||{},log,cards);}catch(e){out=e.message;bad=true;}
         results.push({type:'tool_result',tool_use_id:u.id,content:String(out),...(bad?{is_error:true}:{})});}
       msgs.push({role:'user',content:results});chatStep='Thinking…';
       if(i===15)reply=(reply?reply+'\n\n':'')+'I stopped there because that was taking too many steps. Check the changes below and tell me what is left.';
     }
-    S.chat.push({role:'assistant',content:reply||'Done.',added:log.length?log:undefined});
+    S.chat.push({role:'assistant',content:reply||'Done.',added:log.length?log:undefined,cards:cards.length?cards:undefined});
     if(log.length)toast(`${log.length} change${log.length>1?'s':''} made`);
-  }catch(e){S.chat.push({role:'assistant',content:(log.length?'It stopped partway. The changes below were made. ':'Could not reach Claude: ')+e.message,error:!log.length,added:log.length?log:undefined});}
+  }catch(e){S.chat.push({role:'assistant',content:(log.length?'It stopped partway. The changes below were made. ':'Could not reach Claude: ')+e.message,error:!log.length&&!cards.length,added:log.length?log:undefined,cards:cards.length?cards:undefined});}
   chatBusy=false;chatStep='';S.chat=S.chat.slice(-40);save();render();scrollMsgs();
 }
 function keepDraft(){const i=$('chatIn');if(i&&chatDraft&&!i.value)i.value=chatDraft;}
