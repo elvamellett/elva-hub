@@ -31,6 +31,8 @@ export default {
       'Access-Control-Allow-Origin': ALLOWED.some(a => origin.startsWith(a)) ? origin : ALLOWED[0],
       'Access-Control-Allow-Headers': 'Content-Type, x-hub-token',
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Expose-Headers': 'x-hub-worker',
+      'x-hub-worker': '2', // tells the Hub this Worker passes tools through
     };
     const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'content-type': 'application/json' } });
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
@@ -72,10 +74,11 @@ export default {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify({
-        model: body.model || 'claude-sonnet-4-6',
-        max_tokens: Math.min(body.max_tokens || 1200, 4000),
-        system: body.system || '',
+        model: body.model || 'claude-opus-5-5',
+        max_tokens: Math.min(body.max_tokens || 4000, 16000), // thinking counts towards this
+        ...(body.system ? { system: body.system } : {}),
         messages: body.messages || [],
+        ...(Array.isArray(body.tools) && body.tools.length ? { tools: body.tools } : {}),
       }),
     });
     const text = await r.text();
@@ -176,14 +179,14 @@ async function makeDaily(S, day, env) {
   if (!env.ANTHROPIC_KEY) return fallback;
   try {
     const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: (S.claude && S.claude.model) || 'claude-sonnet-5-5', max_tokens: 300, system: DAILY_PROMPT, messages: [{ role: 'user', content: ctx }] }) });
+      body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 3000, system: DAILY_PROMPT, messages: [{ role: 'user', content: ctx }] }) });
     const d = await r.json();
     const text = (d.content || []).map(c => c.text || '').join('');
     const j = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
     return { goal: String(j.goal || ''), why: String(j.why || ''), affirmation: String(j.affirmation || fallback.affirmation), by: 'claude' };
   } catch { return fallback; }
 }
-const DAILY_PROMPT = `You write Elva's morning nudge. Elva is 20, studies Economics at UCD, works full time at ODL and runs The Suede Studio. From her goals and today's plan, pick ONE realistic goal for today that moves a bigger goal forward (under 12 words, starts with a verb), one short reason (under 15 words), and a warm, grounded first-person affirmation (under 18 words, no clichés, no emojis). Reply with JSON only: {"goal":"","why":"","affirmation":""}`;
+const DAILY_PROMPT = `You write Elva's morning nudge. Elva is a UCD student who works in ecommerce and runs The Suede Studio. From her goals and today's plan, pick ONE realistic goal for today that moves a bigger goal forward (under 12 words, starts with a verb), one short reason (under 15 words), and a warm, grounded first-person affirmation (under 18 words, no clichés, no emojis). Reply with JSON only: {"goal":"","why":"","affirmation":""}`;
 
 async function runSchedule(ts, env) {
   const S = await sbGet('ggc');
