@@ -5,6 +5,7 @@
 //   HUB_TOKEN            any password you choose; paste the same one into Hub → Settings → Claude
 //   ICLOUD_USER          your Apple ID email
 //   ICLOUD_APP_PASSWORD  an app-specific password from account.apple.com → Sign-In and Security
+//   SUPABASE_SECRET      the Supabase secret key (sb_secret_...), so only this Worker can read the Hub's saved data
 //   VAPID_PRIVATE        the push-notification private key (see Hub → Settings → Notifications)
 // Cron Trigger (Worker → Settings → Triggers):  */15 * * * *   — sends the scheduled notifications
 // Optional plain variable:
@@ -12,6 +13,8 @@
 //
 // Routes:
 //   POST /                  → Claude (anything not under /cal/)
+//   POST /state/get  {id}             → {row}
+//   POST /state/put  {id,state,at}    → {ok}
 //   POST /cal/calendars     → [{url,name,col}]
 //   POST /cal/events        {from,to,cals:[url]} → [{uid,href,etag,cal,title,start,end,allDay,location,recurring}]
 //   POST /cal/create        {cal,title,start,end,allDay,location,notes} → {href,etag}
@@ -32,14 +35,14 @@ export default {
       'Access-Control-Allow-Headers': 'Content-Type, x-hub-token',
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
       'Access-Control-Expose-Headers': 'x-hub-worker',
-      'x-hub-worker': '2', // tells the Hub this Worker passes tools through
+      'x-hub-worker': '3', // tells the Hub what this Worker can do (2: tools, 3: saved data)
     };
     const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'content-type': 'application/json' } });
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
     if (req.method !== 'POST') return new Response('POST only', { status: 405, headers: cors });
 
     const path = new URL(req.url).pathname;
-    const isCal = path.startsWith('/cal/') || path.startsWith('/push/');
+    const isCal = path.startsWith('/cal/') || path.startsWith('/push/') || path.startsWith('/state/');
     // Calendar routes always need the token; Claude keeps its old behaviour (token only if set).
     if ((isCal || env.HUB_TOKEN) && (!env.HUB_TOKEN || req.headers.get('x-hub-token') !== env.HUB_TOKEN))
       return json({ error: env.HUB_TOKEN ? 'Wrong Hub token' : 'Set HUB_TOKEN on the Worker first' }, 401);
@@ -47,12 +50,25 @@ export default {
     let body;
     try { body = await req.json(); } catch { return json({ error: 'Bad JSON' }, 400); }
 
+    if (path === '/state/get' || path === '/state/put') {
+      if (!['ggc', 'ggc-daily', 'main'].includes(body.id)) return json({ error: 'Unknown row' }, 400);
+      try {
+        if (path === '/state/get') {
+          const row = await sbRow(body.id, env);
+          if (!row && !env.SUPABASE_SECRET) return json({ error: 'Add SUPABASE_SECRET to the Worker' }, 500);
+          return json({ row });
+        }
+        if (body.id === 'main' || !body.state || typeof body.state !== 'object') return json({ error: 'Nothing to save' }, 400);
+        await sbPut(body.id, body.state, env, body.at);
+        return json({ ok: true });
+      } catch (e) { return json({ error: e.message }, 502); }
+    }
     if (path === '/push/test') {
       try { const st = await sendPush(body.sub, { title: 'Elva Hub', body: body.text || 'Notifications are working ✓', tag: 'test' }, env); return json({ status: st }, st < 300 ? 200 : 502); }
       catch (e) { return json({ error: e.message }, 400); }
     }
     if (path === '/push/run') return json(await runSchedule(Date.now(), env));
-    if (path === '/push/daily') { const S = await sbGet('ggc'); return json(await makeDaily(S || {}, body.day || localNow(Date.now(), env.TZ || 'Europe/Dublin').day, env)); }
+    if (path === '/push/daily') { const S = await sbGet('ggc', env); return json(await makeDaily(S || {}, body.day || localNow(Date.now(), env.TZ || 'Europe/Dublin').day, env)); }
     if (isCal) {
       if (!env.ICLOUD_USER || !env.ICLOUD_APP_PASSWORD) return json({ error: 'Add ICLOUD_USER and ICLOUD_APP_PASSWORD to the Worker' }, 500);
       try {
@@ -151,14 +167,17 @@ async function pushAll(S, msg, env) {
 }
 
 // ── Supabase (same row the Hub uses) ──
-async function sbGet(id) {
-  const r = await fetch(`${SB_URL}/rest/v1/hub_state?id=eq.${id}&select=state`, { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } });
-  const rows = r.ok ? await r.json() : [];
-  return rows[0] ? rows[0].state : null;
+const sbHead = env => { const k = env.SUPABASE_SECRET || SB_KEY; return { apikey: k, Authorization: `Bearer ${k}` }; };
+async function sbRow(id, env) {
+  const r = await fetch(`${SB_URL}/rest/v1/hub_state?id=eq.${id}&select=*`, { headers: sbHead(env) });
+  if (!r.ok) throw new Error(`Supabase refused the read (${r.status}). Check SUPABASE_SECRET.`);
+  return (await r.json())[0] || null;
 }
-async function sbPut(id, state) {
-  await fetch(`${SB_URL}/rest/v1/hub_state`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, Prefer: 'resolution=merge-duplicates,return=minimal' },
-    body: JSON.stringify({ id, state, updated_at: new Date().toISOString() }) });
+async function sbGet(id, env) { try { const row = await sbRow(id, env); return row ? row.state : null; } catch { return null; } }
+async function sbPut(id, state, env, at) {
+  const r = await fetch(`${SB_URL}/rest/v1/hub_state`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...sbHead(env), Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify({ id, state, updated_at: at || new Date().toISOString() }) });
+  if (!r.ok) throw new Error(`Supabase refused the save (${r.status})`);
 }
 
 // Local wall-clock in the Hub's time zone
@@ -189,16 +208,16 @@ async function makeDaily(S, day, env) {
 const DAILY_PROMPT = `You write Elva's morning nudge. Elva is a UCD student who works in ecommerce and runs The Suede Studio. From her goals and today's plan, pick ONE realistic goal for today that moves a bigger goal forward (under 12 words, starts with a verb), one short reason (under 15 words), and a warm, grounded first-person affirmation (under 18 words, no clichés, no emojis). Reply with JSON only: {"goal":"","why":"","affirmation":""}`;
 
 async function runSchedule(ts, env) {
-  const S = await sbGet('ggc');
+  const S = await sbGet('ggc', env);
   if (!S || !S.notify || !S.notify.on || !(S.notify.subs || []).length) return { skipped: true };
   const n = S.notify, tz = env.TZ || 'Europe/Dublin', now = localNow(ts, tz);
   const t0 = Math.floor(now.min / 15) * 15, inWin = m => m >= t0 && m < t0 + 15;
   const sent = [];
   const push = async msg => { sent.push(msg.title); await pushAll(S, msg, env); };
   if (n.morningOn !== false && inWin(toMin(n.morning || '08:00'))) {
-    const all = (await sbGet('ggc-daily')) || {};
+    const all = (await sbGet('ggc-daily', env)) || {};
     let d = all[now.day] || (S.daily || {})[now.day];
-    if (!d) { d = await makeDaily(S, now.day, env); all[now.day] = d; Object.keys(all).sort().slice(0, -30).forEach(k => delete all[k]); await sbPut('ggc-daily', all); }
+    if (!d) { d = await makeDaily(S, now.day, env); all[now.day] = d; Object.keys(all).sort().slice(0, -30).forEach(k => delete all[k]); await sbPut('ggc-daily', all, env); }
     await push({ title: 'Good morning, Elva', body: `${d.affirmation}${d.goal ? '\nGoal today: ' + d.goal : ''}`, tag: 'morning' });
   }
   const today = (S.tasks || []).filter(t => !t.done && t.day === now.day);

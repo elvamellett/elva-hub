@@ -533,40 +533,62 @@ function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clear
 function dueChip(k){if(!k)return'';const n=daysUntil(k);const c=n<0?'over':n<=3?'soon':'';const t=n<0?`${-n}d over`:n===0?'today':n===1?'tomorrow':`${n}d`;return`<span class="due ${c}">${t}</span>`;}
 
 // ── PERSISTENCE ──
-let saveT=null,remoteAt=0,loaded=false;
+// Saved data goes through the Worker (Hub token needed). Straight to Supabase only until the Worker is updated.
+const WORKER_URL='https://elva-claude.elvamellett05.workers.dev';
+let saveT=null,saving=false,loaded=false,remoteOk=false;   // remoteOk: this device has seen the saved copy, so it may save over it
 const shareable=()=>({...S,claude:{...S.claude,token:''}});   // the Hub token opens her calendar, so it stays on this device
-function save(){
-  try{localStorage.setItem(LS_KEY,JSON.stringify(S));}catch(e){}
-  clearTimeout(saveT);
-  saveT=setTimeout(async()=>{
-    try{
-      const at=new Date();
-      const r=await fetch(`${SUPABASE_URL}/rest/v1/hub_state`,{method:'POST',headers:{'Content-Type':'application/json','apikey':SUPABASE_KEY,'Authorization':`Bearer ${SUPABASE_KEY}`,'Prefer':'resolution=merge-duplicates,return=minimal'},
-        body:JSON.stringify({id:ROW_ID,state:shareable(),updated_at:at.toISOString()})});
-      if(!r.ok)console.warn('save failed',await r.text());else remoteAt=+at;
-    }catch(e){console.warn('save error',e);}
-    saveT=null;
-  },1200);
+const meta=()=>{try{return JSON.parse(localStorage.getItem('elva_meta'))||{};}catch(e){return{};}};
+const setMeta=o=>{try{localStorage.setItem('elva_meta',JSON.stringify({...meta(),...o}));}catch(e){}};   // {at: version last seen, dirty: edits not saved yet}
+const keepLocal=()=>{try{localStorage.setItem(LS_KEY,JSON.stringify(S));}catch(e){}};
+const locked=m=>Object.assign(new Error(m||'Hub token needed'),{locked:true});
+async function store(op,body){
+  if(S.claude.token){
+    const r=await fetch(new URL(S.claude.url||WORKER_URL).origin+'/state/'+op,{method:'POST',headers:{'Content-Type':'application/json','x-hub-token':S.claude.token},body:JSON.stringify(body)});
+    if(+(r.headers.get('x-hub-worker')||0)>=3){const d=await r.json().catch(()=>({}));if(r.status===401)throw locked('Wrong Hub token');if(!r.ok)throw new Error(d.error||'Could not reach your saved data');return d;}
+  }
+  const h={'apikey':SUPABASE_KEY,'Authorization':`Bearer ${SUPABASE_KEY}`};
+  if(op==='get'){const r=await fetch(`${SUPABASE_URL}/rest/v1/hub_state?id=eq.${body.id}&select=*`,{headers:h});if(r.status===401||r.status===403)throw locked();if(!r.ok)throw new Error('Could not load');const row=(await r.json())[0]||null;if(!row&&body.id===ROW_ID)throw locked();return{row};}
+  const r=await fetch(`${SUPABASE_URL}/rest/v1/hub_state`,{method:'POST',headers:{'Content-Type':'application/json',...h,'Prefer':'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({id:body.id,state:body.state,updated_at:body.at})});
+  if(r.status===401||r.status===403)throw locked();if(!r.ok)throw new Error('Save failed');return{ok:true};
+}
+function save(){keepLocal();setMeta({dirty:true});clearTimeout(saveT);saveT=setTimeout(pushState,1200);}
+async function pushState(){
+  saveT=null;if(!remoteOk)return;if(saving){saveT=setTimeout(pushState,800);return;}
+  saving=true;
+  try{const at=new Date().toISOString();await store('put',{id:ROW_ID,state:shareable(),at});setMeta({at:+new Date(at),...(saveT?{}:{dirty:false})});}
+  catch(e){console.warn('save',e);if(e.locked){remoteOk=false;askToken(e.message);}else if(!saveT)saveT=setTimeout(pushState,15e3);}
+  saving=false;
+}
+// Take the saved copy, unless this device has newer edits that never got saved.
+function adopt(row){
+  const at=+new Date(row.updated_at)||0,m=meta();
+  if(m.dirty&&m.at){if(at<=m.at||confirm('This device has changes that were not saved, and the Hub was changed somewhere else too. Keep this device\u2019s version? Cancel uses the other one.')){setMeta({at});remoteOk=true;save();return;}}
+  const token=S.claude.token||(row.state.claude||{}).token||'';
+  S=Object.assign(DEF(),row.state);S.claude=Object.assign(DEF().claude,S.claude,{token});remoteOk=true;keepLocal();setMeta({at,dirty:false});
 }
 // Another device may have changed the Hub since this page opened: pick that up instead of saving over it.
 async function pullRemote(){
-  if(!loaded||saveT||chatBusy||drag||$('mbg').classList.contains('on'))return;
+  if(!loaded||saving||(saveT&&remoteOk)||chatBusy||drag||$('mbg').classList.contains('on'))return;
   const a=document.activeElement;if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&a.closest('.page'))return;
-  try{const r=await fetch(`${SUPABASE_URL}/rest/v1/hub_state?id=eq.${ROW_ID}&select=state,updated_at`,{headers:{'apikey':SUPABASE_KEY,'Authorization':`Bearer ${SUPABASE_KEY}`}});
-    if(!r.ok)return;const row=(await r.json())[0];if(!row||!row.state||saveT||chatBusy)return;
-    const at=+new Date(row.updated_at);if(!(at>remoteAt))return;
-    const token=S.claude.token;S=Object.assign(DEF(),row.state);S.claude={...S.claude,token:S.claude.token||token};remoteAt=at;
-    try{localStorage.setItem(LS_KEY,JSON.stringify(S));}catch(e){}render();
-  }catch(e){}
+  try{const {row}=await store('get',{id:ROW_ID});if(!row||!row.state||saving||(saveT&&remoteOk)||chatBusy)return;
+    if(remoteOk&&!((+new Date(row.updated_at)||0)>(meta().at||0)))return;
+    adopt(row);render();
+  }catch(e){if(e.locked){remoteOk=false;askToken(e.message);}}
 }
+function askToken(why){
+  if($('tokIn'))return;
+  openModal(`<h2>Connect this device</h2><div class="muted" style="margin-bottom:8px">${esc(why==='Wrong Hub token'?'That Hub token is not right.':'Your Hub data is locked.')} Type your Hub token: the HUB_TOKEN you set in Cloudflare. You do this once on each device.</div><div class="f"><input type="password" id="tokIn" placeholder="Hub token" onkeydown="if(event.key==='Enter')saveToken()"></div><div class="mact"><button class="btn ghost" onclick="closeModal()">Not now</button><button class="btn sky" onclick="saveToken()">Connect</button></div>`);
+}
+async function saveToken(){
+  const v=$('tokIn').value.trim();if(!v)return;S.claude.token=v;keepLocal();closeModal();$('modal').innerHTML='';
+  try{const {row}=await store('get',{id:ROW_ID});if(row&&row.state)adopt(row);else{remoteOk=true;save();}toast('Connected');render();if(S.acal.on)acalSync(true);}
+  catch(e){if(e.locked)askToken(e.message);else toast(e.message);}
+}
+let needToken='';
 async function load(){
-  let remote=null,local=null;
-  try{const r=await fetch(`${SUPABASE_URL}/rest/v1/hub_state?id=eq.${ROW_ID}&select=state,updated_at`,{headers:{'apikey':SUPABASE_KEY,'Authorization':`Bearer ${SUPABASE_KEY}`}});
-    if(r.ok){const rows=await r.json();if(rows[0]&&rows[0].state){remote=rows[0].state;remoteAt=+new Date(rows[0].updated_at)||0;}}}catch(e){}
-  try{const raw=localStorage.getItem(LS_KEY);if(raw)local=JSON.parse(raw);}catch(e){}
-  const pick=remote||local;
-  if(pick)S=Object.assign(DEF(),pick);
-  S.claude=Object.assign(DEF().claude,S.claude);if(!S.claude.token&&local&&local.claude)S.claude.token=local.claude.token||'';
+  try{const l=JSON.parse(localStorage.getItem(LS_KEY));if(l)S=Object.assign(DEF(),l);}catch(e){}
+  S.claude=Object.assign(DEF().claude,S.claude);
+  try{const {row}=await store('get',{id:ROW_ID});if(row&&row.state)adopt(row);else remoteOk=true;}catch(e){if(e.locked)needToken=e.message;}
   // seed modules once
   if(!S.modsSeeded&&S.modules.length===0){
     S.modules=SEED_MODULES.map(m=>({id:uid(),code:m.code,name:m.name,col:m.col,sessions:m.sessions.map(s=>({...s})),assessments:[]}));
@@ -581,7 +603,7 @@ async function load(){
     S.ttVer=TT_VER;save();
   }
   try{const c=localStorage.getItem('elva_gcal_events');if(c)gcalEvents=JSON.parse(c);}catch(e){}
-  try{const r=await fetch(`${SUPABASE_URL}/rest/v1/hub_state?id=eq.ggc-daily&select=state`,{headers:{'apikey':SUPABASE_KEY,'Authorization':`Bearer ${SUPABASE_KEY}`}});if(r.ok){const rows=await r.json();if(rows[0]&&rows[0].state)remoteDaily=rows[0].state;}}catch(e){}
+  try{const {row}=await store('get',{id:'ggc-daily'});if(row&&row.state)remoteDaily=row.state;}catch(e){}
   if(!S.claudeV2){if(!S.claude.model||S.claude.model==='claude-sonnet-4-6')S.claude.model='claude-opus-5-5';S.claudeV2=true;save();}
   if(!S.acal)S.acal={on:false,cals:[],def:''};
   if(!S.calAppleOnly){S.calHide={task:true,class:true,assess:true,invoice:true,gcal:true};S.calAppleOnly=true;save();}
@@ -1386,7 +1408,7 @@ function rSettings(){
     <div class="card"><h2>Claude<small>${S.claude.url?'connected':'not set up'}</small></h2>
       <div class="muted" style="margin-bottom:8px">Runs through your Cloudflare Worker so the API key never sits in this page.</div>
       <div class="f"><label>Worker URL</label><input value="${esc(S.claude.url)}" placeholder="https://elva-claude.elvamellett05.workers.dev" onchange="S.claude.url=this.value.trim().replace(/\/$/,'');save();render()"></div>
-      <div class="fr"><div class="f"><label>Hub token</label><input type="password" value="${esc(S.claude.token)}" onchange="S.claude.token=this.value.trim();save()"></div><div class="f"><label>Model</label><select onchange="S.claude.model=this.value;save()">${[['claude-opus-5-5','Opus 5.5 (smartest)'],['claude-sonnet-5-5','Sonnet 5.5 (half the price)']].concat(['claude-opus-5-5','claude-sonnet-5-5'].includes(S.claude.model)?[]:[[S.claude.model,S.claude.model]]).map(m=>`<option value="${esc(m[0])}" ${m[0]===S.claude.model?'selected':''}>${esc(m[1])}</option>`).join('')}</select></div></div>
+      <div class="fr"><div class="f"><label>Hub token</label><input type="password" value="${esc(S.claude.token)}" onchange="S.claude.token=this.value.trim();keepLocal();remoteOk=false;pullRemote()"></div><div class="f"><label>Model</label><select onchange="S.claude.model=this.value;save()">${[['claude-opus-5-5','Opus 5.5 (smartest)'],['claude-sonnet-5-5','Sonnet 5.5 (half the price)']].concat(['claude-opus-5-5','claude-sonnet-5-5'].includes(S.claude.model)?[]:[[S.claude.model,S.claude.model]]).map(m=>`<option value="${esc(m[0])}" ${m[0]===S.claude.model?'selected':''}>${esc(m[1])}</option>`).join('')}</select></div></div>
       <div class="mact" style="margin:0"><button class="btn ghost sm" onclick="testClaude()">Send test message</button><button class="btn ghost sm" onclick="if(confirm('Clear the chat history?')){S.chat=[];save();toast('Cleared')}">Clear chat</button></div>
       <h3>What Claude remembers</h3>${(S.memory||[]).map(m=>`<div class="row"><span class="nm" style="white-space:normal">${esc(m.t)}</span><button class="ib" title="Remove" onclick="S.memory=S.memory.filter(x=>x.id!=='${m.id}');save();render()">×</button></div>`).join('')||'<div class="muted">Nothing yet. Tell Claude to remember something, or add it here.</div>'}
       <input style="margin-top:6px" placeholder="Add something Claude should always know" onkeydown="if(event.key==='Enter'&&this.value.trim()){S.memory.push({id:uid(),t:this.value.trim()});save();render()}"></div>
@@ -1409,7 +1431,7 @@ function addPack(d){
   save();render();toast(`Added ${n} thing${n===1?'':'s'}${sk?`, ${sk} already there`:''}`);
 }
 async function importOld(){
-  try{const r=await fetch(`${SUPABASE_URL}/rest/v1/hub_state?id=eq.main&select=tasks,completed_log,week_tasks`,{headers:{'apikey':SUPABASE_KEY,'Authorization':`Bearer ${SUPABASE_KEY}`}});const rows=await r.json();const d=rows[0];if(!d||!d.tasks){toast('Nothing found in the old Hub');return;}
+  try{const d=(await store('get',{id:'main'})).row;if(!d||!d.tasks){toast('Nothing found in the old Hub');return;}
     const map={personal:'life',college:'study',darcybow:'suede',gym:'life'};let n=0;
     d.tasks.filter(t=>t.cat!=='work'&&!t.done&&!S.tasks.some(x=>x.name===t.name)).forEach(t=>{addTask({name:t.name,cat:map[t.cat]||'life',due:t.due||'',p:t.priority||0});n++;});
     save();render();toast(`Imported ${n} task${n===1?'':'s'}`);
@@ -1906,7 +1928,7 @@ function unlock(){if($('lockIn').value===PASSWORD){sessionStorage.setItem('elva_
 (async function init(){
   if(sessionStorage.getItem('elva_unlocked'))$('lock').style.display='none';
   await load();loaded=true;
-  nav('home');
+  nav('home');if(needToken)askToken(needToken);
   setInterval(()=>{if(!document.hidden)pullRemote();},60e3);document.addEventListener('visibilitychange',()=>{if(!document.hidden)pullRemote();});
   if(S.gcal)gcalSync();
   pushInit();
