@@ -2,6 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; manifest-src 'self'; worker-src 'self'; connect-src https://kktedaihlunwigehyshw.supabase.co https://elva-claude.elvamellett05.workers.dev https://www.googleapis.com; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Elva Hub</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -1819,6 +1822,7 @@ function acalSettings(){
 }
 
 // ── LOCK + INIT ──
+if(window.top!==window.self)document.documentElement.innerHTML='';   // never run inside another site
 async function start(){
   $('lockErr').textContent='Loading…';
   try{await load();}catch(e){$('lockErr').textContent=e.message;return;}

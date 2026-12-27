@@ -20,7 +20,7 @@
 //   POST /cal/delete        {href} → {ok}
 // Timed start/end are UTC ISO strings ("2026-10-06T09:00:00Z"); all-day ones are "YYYY-MM-DD" (end exclusive).
 
-const ALLOWED = ['https://elvamellett.github.io', 'http://localhost', 'null'];
+const ALLOWED = ['https://elvamellett.github.io'];
 
 export default {
   async scheduled(event, env, ctx) {
@@ -31,7 +31,7 @@ export default {
     SB_KEY = env.SUPABASE_SECRET || '';
     const origin = req.headers.get('Origin') || '';
     const cors = {
-      'Access-Control-Allow-Origin': ALLOWED.some(a => origin.startsWith(a)) ? origin : ALLOWED[0],
+      'Access-Control-Allow-Origin': ALLOWED.includes(origin) ? origin : ALLOWED[0],
       'Access-Control-Allow-Headers': 'Content-Type, x-hub-token',
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
     };
@@ -41,8 +41,8 @@ export default {
 
     const path = new URL(req.url).pathname;
     const isCal = path.startsWith('/cal/') || path.startsWith('/push/');
-    // Calendar routes always need the token; Claude keeps its old behaviour (token only if set).
-    if ((isCal || env.HUB_TOKEN) && (!env.HUB_TOKEN || req.headers.get('x-hub-token') !== env.HUB_TOKEN))
+    // Every route needs the token.
+    if (!env.HUB_TOKEN || req.headers.get('x-hub-token') !== env.HUB_TOKEN)
       return json({ error: env.HUB_TOKEN ? 'Wrong Hub token' : 'Set HUB_TOKEN on the Worker first' }, 401);
 
     let body;
