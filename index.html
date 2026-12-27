@@ -424,9 +424,13 @@ body.work .wmtop{display:inline-block}
 <div class="lock" id="lock">
   <svg width="56" height="56" viewBox="0 0 56 56"><rect x="2" y="2" width="52" height="52" rx="10" fill="none" stroke="#FFF6F8" stroke-width="1.7"/><text x="28" y="35" text-anchor="middle" font-family="Georgia,serif" font-size="20" fill="#FFF6F8">EM</text></svg>
   <div class="serif" style="font-size:20px">Elva Hub</div>
-  <input type="password" id="lockIn" placeholder="Password" onkeydown="if(event.key==='Enter')unlock()">
-  <button class="btn sky" onclick="unlock()">Unlock</button>
-  <div id="lockErr" class="muted" style="color:#FFF6F8;display:none">That's not it</div>
+  <form onsubmit="event.preventDefault();signIn()" style="display:flex;flex-direction:column;gap:10px;align-items:center;width:240px">
+    <input type="email" id="lockEm" placeholder="Email" autocomplete="username" style="color:#2B1218">
+    <input type="password" id="lockIn" placeholder="Password" autocomplete="current-password" style="color:#2B1218">
+    <label style="display:flex;gap:8px;align-items:center;font-size:12px"><input type="checkbox" id="lockKeep" style="width:auto">Keep me signed in on this device</label>
+    <button class="btn sky" type="submit">Sign in</button>
+    <div id="lockErr" style="font-size:12px;min-height:18px;text-align:center"></div>
+  </form>
 </div>
 
 <div class="app">
@@ -489,7 +493,35 @@ const ROW_ID='ggc';           // new row; the old June data stays in 'main' and 
 const LS_KEY='elva_ggc_v1';
 const GCAL_API_KEY='AIzaSyB8ffaVszmRR9qaw4B-e6w-_GT0bik2jmY';
 const GCAL_CALENDAR_ID='elvamellett05@gmail.com';
-const PASSWORD='Elva2026';
+
+// ── SIGN-IN (Supabase Auth). The key above is public by design: the database only answers to Elva's signed-in account ──
+const AUTH_KEY='elva_auth';
+let auth=null,authStore=null,refreshing=null;
+(()=>{for(const st of ['localStorage','sessionStorage'])try{const a=JSON.parse(window[st].getItem(AUTH_KEY)||'null');if(a&&a.refresh_token){auth=a;authStore=window[st];return;}}catch(e){}})();
+const DS={   // saved copies live where the sign-in lives: this tab only, unless 'Keep me signed in' was ticked
+  getItem:k=>{try{return authStore&&authStore.getItem(k);}catch(e){return null;}},
+  setItem:(k,v)=>{if(authStore)authStore.setItem(k,v);},
+  removeItem:k=>{try{authStore&&authStore.removeItem(k);}catch(e){}}};
+const keepOn=()=>authStore===window.localStorage;
+function setAuth(d){auth={access_token:d.access_token,refresh_token:d.refresh_token,exp:Date.now()+(d.expires_in||3600)*1000};DS.setItem(AUTH_KEY,JSON.stringify(auth));}
+async function authPost(grant,body){const r=await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=${grant}`,{method:'POST',headers:{'Content-Type':'application/json','apikey':SUPABASE_KEY},body:JSON.stringify(body)});const d=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(d.msg||d.error_description||d.message||'Sign-in failed');e.status=r.status;throw e;}return d;}
+async function authToken(){
+  if(!auth)throw new Error('Signed out');
+  if(auth.exp-Date.now()>60e3)return auth.access_token;
+  try{const o=JSON.parse(DS.getItem(AUTH_KEY)||'null');if(o&&o.exp>auth.exp){auth=o;if(auth.exp-Date.now()>60e3)return auth.access_token;}}catch(e){}   // another tab already refreshed
+  refreshing=refreshing||authPost('refresh_token',{refresh_token:auth.refresh_token}).then(setAuth).finally(()=>refreshing=null);
+  try{await refreshing;}catch(e){if(e.status&&e.status<500&&e.status!==429)signOut(true);throw e;}
+  return auth.access_token;
+}
+async function sb(path,o={}){const t=await authToken();return fetch(`${SUPABASE_URL}/rest/v1/${path}`,{...o,headers:{'Content-Type':'application/json',...(o.headers||{}),'apikey':SUPABASE_KEY,'Authorization':`Bearer ${t}`}});}
+function wipeLocal(){for(const st of ['localStorage','sessionStorage'])try{[AUTH_KEY,LS_KEY,'elva_gcal_events','elva_acal_events','elva_unlocked'].forEach(k=>window[st].removeItem(k));}catch(e){}try{indexedDB.deleteDatabase('elva_img');}catch(e){}}
+async function signOut(expired){if(!expired){clearTimeout(saveT);try{if(ready)await pushSave();}catch(e){}try{await fetch(`${SUPABASE_URL}/auth/v1/logout?scope=local`,{method:'POST',headers:{'apikey':SUPABASE_KEY,'Authorization':`Bearer ${auth.access_token}`}});}catch(e){}}wipeLocal();auth=null;location.reload();}
+async function signIn(){
+  const em=$('lockEm').value.trim(),pw=$('lockIn').value,er=$('lockErr');if(!em||!pw)return;er.textContent='Signing in…';
+  try{const d=await authPost('password',{email:em,password:pw});wipeLocal();authStore=$('lockKeep').checked?window.localStorage:window.sessionStorage;setAuth(d);$('lockIn').value='';er.textContent='';await start();}
+  catch(e){er.textContent=e.status===400?'That email or password is not right':e.message;}
+}
+let ready=false;   // nothing is ever saved until her data has loaded
 
 // ── STATE ──
 const DEF=()=>({
@@ -532,15 +564,6 @@ let ttView='week';
 let ttDay=1;
 
 const STAGES=['Enquiry','Discovery','Proposal','Active','Delivered','Retainer'];
-const SEED_MODULES=[   // UCD Autumn 2026 timetable (updated 6 Oct)
-  {code:'ECON30180',name:'Industrial Economics',col:'#4F7A4A',sessions:[{day:1,start:'10:00',end:'10:50',room:''},{day:3,start:'10:00',end:'10:50',room:''},{day:3,start:'13:00',end:'13:50',room:''}]},
-  {code:'IS30020',name:'Web Publishing',col:'#3A7CA5',sessions:[{day:2,start:'11:00',end:'12:50',room:'Newman Building NTh-1-ART'}]},
-  {code:'ECON20040',name:'Statistics for Economists',col:'#C8742B',sessions:[{day:1,start:'15:00',end:'15:50',room:''},{day:3,start:'11:00',end:'11:50',room:''},{day:4,start:'14:00',end:'14:50',room:'Newman Building Th.-Q-ART'}]},
-  {code:'ECON30100',name:'Health Economics',col:'#2C3E5C',sessions:[{day:3,start:'12:00',end:'12:50',room:''},{day:4,start:'10:00',end:'10:50',room:''}]},
-  {code:'ECON30270',name:'Behavioural Economics',col:'#8A5A9E',sessions:[{day:3,start:'16:00',end:'17:50',room:'Newman Building Th.-P-ART'}]},
-  {code:'IS30510',name:'Deep Tech',col:'#B23A2E',sessions:[{day:5,start:'13:00',end:'14:50',room:"O'Connor Centre for Learning L0.17-LEA"}]},
-];
-const TT_VER='2026-autumn-oct6';
 
 // ── UTILS ──
 const $=id=>document.getElementById(id);
@@ -564,45 +587,31 @@ function dueChip(k){if(!k)return'';const n=daysUntil(k);const c=n<0?'over':n<=3?
 
 // ── PERSISTENCE ──
 let saveT=null;
+async function pushSave(){const r=await sb('hub_state',{method:'POST',headers:{'Prefer':'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({id:ROW_ID,state:S,updated_at:new Date().toISOString()})});if(!r.ok)throw new Error('save '+r.status);}
 function save(){
-  try{localStorage.setItem(LS_KEY,JSON.stringify(S));}catch(e){}
+  if(!ready)return;
+  try{DS.setItem(LS_KEY,JSON.stringify(S));}catch(e){}
   clearTimeout(saveT);
-  saveT=setTimeout(async()=>{
-    try{
-      const r=await fetch(`${SUPABASE_URL}/rest/v1/hub_state`,{method:'POST',headers:{'Content-Type':'application/json','apikey':SUPABASE_KEY,'Authorization':`Bearer ${SUPABASE_KEY}`,'Prefer':'resolution=merge-duplicates,return=minimal'},
-        body:JSON.stringify({id:ROW_ID,state:S,updated_at:new Date().toISOString()})});
-      if(!r.ok)console.warn('save failed',await r.text());
-    }catch(e){console.warn('save error',e);}
-  },1200);
+  saveT=setTimeout(()=>pushSave().catch(e=>console.warn('save error',e)),1200);
 }
 async function load(){
-  let remote=null,local=null;
-  try{const r=await fetch(`${SUPABASE_URL}/rest/v1/hub_state?id=eq.${ROW_ID}&select=state,updated_at`,{headers:{'apikey':SUPABASE_KEY,'Authorization':`Bearer ${SUPABASE_KEY}`}});
-    if(r.ok){const rows=await r.json();if(rows[0]&&rows[0].state)remote=rows[0].state;}}catch(e){}
-  try{const raw=localStorage.getItem(LS_KEY);if(raw)local=JSON.parse(raw);}catch(e){}
+  let remote=null,local=null,reached=false;
+  try{const r=await sb(`hub_state?id=eq.${ROW_ID}&select=state,updated_at`);if(r.ok){reached=true;const rows=await r.json();if(rows[0]&&rows[0].state)remote=rows[0].state;}}catch(e){}
+  try{const raw=DS.getItem(LS_KEY);if(raw)local=JSON.parse(raw);}catch(e){}
   const pick=remote||local;
+  if(!pick&&!reached)throw new Error('Could not reach your data. Check your connection and refresh.');
+  if(!pick&&!confirm('No saved Hub was found for this account. Start an empty one?'))throw new Error('No saved data for this account.');
   if(pick)S=Object.assign(DEF(),pick);
-  // seed modules once
-  if(!S.modsSeeded&&S.modules.length===0){
-    S.modules=SEED_MODULES.map(m=>({id:uid(),code:m.code,name:m.name,col:m.col,sessions:m.sessions.map(s=>({...s})),assessments:[]}));
-    S.modsSeeded=true;save();
-  }
-  // one-time: bring modules in line with the latest timetable, keeping ids, colours and assessments
-  if(S.ttVer!==TT_VER){
-    SEED_MODULES.forEach(sm=>{const m=S.modules.find(x=>x.code===sm.code);
-      if(m){m.sessions=sm.sessions.map(x=>({...x}));if(!m.name)m.name=sm.name;}
-      else S.modules.push({id:uid(),code:sm.code,name:sm.name,col:sm.col,sessions:sm.sessions.map(x=>({...x})),assessments:[]});});
-    S.modules=S.modules.filter(m=>SEED_MODULES.some(sm=>sm.code===m.code)||(m.assessments||[]).length).map(m=>SEED_MODULES.some(sm=>sm.code===m.code)?m:{...m,sessions:[]});
-    S.ttVer=TT_VER;save();
-  }
-  try{const c=localStorage.getItem('elva_gcal_events');if(c)gcalEvents=JSON.parse(c);}catch(e){}
-  try{const r=await fetch(`${SUPABASE_URL}/rest/v1/hub_state?id=eq.ggc-daily&select=state`,{headers:{'apikey':SUPABASE_KEY,'Authorization':`Bearer ${SUPABASE_KEY}`}});if(r.ok){const rows=await r.json();if(rows[0]&&rows[0].state)remoteDaily=rows[0].state;}}catch(e){}
+  ready=true;
+  try{DS.setItem(LS_KEY,JSON.stringify(S));}catch(e){}
+  try{const c=DS.getItem('elva_gcal_events');if(c)gcalEvents=JSON.parse(c);}catch(e){}
+  try{const r=await sb('hub_state?id=eq.ggc-daily&select=state');if(r.ok){const rows=await r.json();if(rows[0]&&rows[0].state)remoteDaily=rows[0].state;}}catch(e){}
   if(!S.brand27){const o={'#6F7359':'#8C2F45','#2C3E5C':'#5B8DB8','#9CC9FF':'#A9D3F5'};S.cats.forEach(c=>{const n=o[String(c.col).toUpperCase()];if(n)c.col=n;});S.brand27=true;}
   if(!S.workCat){const w=S.cats.find(c=>c.id==='work'||/vuitton|^lv$|^work$/i.test(c.label));if(w)S.workCat=w.id;else{S.cats.push({id:'work',label:'Louis Vuitton',col:'#5A1425'});S.workCat='work';}save();}
   if(!S.acal)S.acal={on:false,cals:[],def:''};
   if(!S.calAppleOnly){S.calHide={task:true,class:true,assess:true,invoice:true,gcal:true};S.calAppleOnly=true;save();}
   if(!S.calTasksOn){S.calHide=Object.assign({},S.calHide,{task:false});S.calTasksOn=true;save();}
-  try{const c=JSON.parse(localStorage.getItem('elva_acal_events')||'null');if(c){acalEvents=c.ev;acalRange=c.range;}}catch(e){}
+  try{const c=JSON.parse(DS.getItem('elva_acal_events')||'null');if(c){acalEvents=c.ev;acalRange=c.range;}}catch(e){}
 }
 
 // ── EVENTS: one source of truth ──
@@ -1313,21 +1322,20 @@ const WCOL=[['#5A1425','#FFF6F8'],['#A9D3F5','#3B0D18'],['#FFFFFF','#5A1425'],['
 function board(b){S.boards=S.boards||{vision:[],mood:[]};return S.boards[b]||(S.boards[b]=[]);}
 const imgMem=new Map();let arrange=false,bdrag=null;
 const idb=()=>new Promise((ok,no)=>{const r=indexedDB.open('elva_img',1);r.onupgradeneeded=()=>r.result.createObjectStore('i');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);});
-async function idbDo(mode,fn){try{const db=await idb();return await new Promise((ok,no)=>{const q=fn(db.transaction('i',mode).objectStore('i'));q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error);});}catch(e){return null;}}
-const sbH=()=>({'Content-Type':'application/json','apikey':SUPABASE_KEY,'Authorization':`Bearer ${SUPABASE_KEY}`});
-async function imgUp(id,src){try{const r=await fetch(`${SUPABASE_URL}/rest/v1/hub_state`,{method:'POST',headers:{...sbH(),'Prefer':'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({id:'img-'+id,state:{src},updated_at:new Date().toISOString()})});return r.ok;}catch(e){return false;}}
+async function idbDo(mode,fn){if(!keepOn())return null;try{const db=await idb();return await new Promise((ok,no)=>{const q=fn(db.transaction('i',mode).objectStore('i'));q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error);});}catch(e){return null;}}
+async function imgUp(id,src){try{const r=await sb('hub_state',{method:'POST',headers:{'Prefer':'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({id:'img-'+id,state:{src},updated_at:new Date().toISOString()})});return r.ok;}catch(e){return false;}}
 async function imgGet(id){if(imgMem.has(id))return imgMem.get(id);let s=await idbDo('readonly',o=>o.get(id));
-  if(!s){try{const r=await fetch(`${SUPABASE_URL}/rest/v1/hub_state?id=eq.img-${id}&select=state`,{headers:sbH()});const j=await r.json();s=j[0]&&j[0].state&&j[0].state.src;if(s)idbDo('readwrite',o=>o.put(s,id));}catch(e){}}
+  if(!s){try{const r=await sb(`hub_state?id=eq.img-${id}&select=state`);const j=await r.json();s=j[0]&&j[0].state&&j[0].state.src;if(s)idbDo('readwrite',o=>o.put(s,id));}catch(e){}}
   if(s&&/^data:image\//.test(s)){imgMem.set(id,s);return s;}return null;}
 function shrink(file){return new Promise((ok,no)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{const k=Math.min(1,900/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*k));c.height=Math.max(1,Math.round(im.height*k));const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);ok({src:c.toDataURL('image/jpeg',.78),r:c.height/c.width});};im.onerror=()=>{URL.revokeObjectURL(u);no(new Error('bad image'));};im.src=u;});}
 function freeSpot(b,w,h){const l=board(b);for(let y=2;y<400;y+=3)for(let x=2;x<=98-w;x+=4)if(!l.some(i=>x<i.x+i.w+1&&x+w+1>i.x&&y<i.y+i.h+1&&y+h+1>i.y))return{x,y};return{x:2,y:2};}
 async function addPhotos(b,files){const l=[...files].filter(f=>/^image\//.test(f.type)||/\.(heic|jpe?g|png|webp)$/i.test(f.name));if(!l.length)return;toast(`Adding ${l.length} photo${l.length>1?'s':''}…`);let bad=0,off=0;
   for(const f of l){try{const {src,r}=await shrink(f),id='p'+Date.now().toString(36)+Math.random().toString(36).slice(2,8),w=22,h=Math.min(44,w*r);imgMem.set(id,src);await idbDo('readwrite',o=>o.put(src,id));const ok=await imgUp(id,src);if(!ok)off++;
     board(b).push({id:uid(),k:'img',img:id,up:ok,w,h,...freeSpot(b,w,h)});save();if(page===b)render();}catch(e){bad++;}}
-  toast(bad?`${bad} photo${bad>1?'s':''} could not be read`:off?'Saved on this device. It will sync when you are back online.':'Added');}
+  toast(bad?`${bad} photo${bad>1?'s':''} could not be read`:off?(keepOn()?'Saved on this device. It will sync when you are back online.':'Not saved: you are offline. Add them again later.'):'Added');}
 async function imgRetry(){let n=0;for(const b of ['vision','mood'])for(const i of board(b))if(i.k==='img'&&i.up===false){const s=await idbDo('readonly',o=>o.get(i.img));if(s&&await imgUp(i.img,s)){i.up=true;n++;}}if(n)save();}
 function bitem(b,id){return board(b).find(x=>x.id===id);}
-function delItem(b,id){const i=bitem(b,id);if(!i||!confirm('Remove this from the board?'))return;S.boards[b]=board(b).filter(x=>x.id!==id);if(i.img){imgMem.delete(i.img);idbDo('readwrite',o=>o.delete(i.img));fetch(`${SUPABASE_URL}/rest/v1/hub_state?id=eq.img-${i.img}`,{method:'DELETE',headers:sbH()}).catch(()=>{});}save();closeModal();render();}
+function delItem(b,id){const i=bitem(b,id);if(!i||!confirm('Remove this from the board?'))return;S.boards[b]=board(b).filter(x=>x.id!==id);if(i.img){imgMem.delete(i.img);idbDo('readwrite',o=>o.delete(i.img));sb(`hub_state?id=eq.img-${i.img}`,{method:'DELETE'}).catch(()=>{});}save();closeModal();render();}
 let wcol=0;
 function openWords(b,id){const i=id?bitem(b,id):{t:'',c:0};if(!i||i.k==='img')return;if(i.k==='sw'){openSwatch(b,id);return;}wcol=i.c||0;
   openModal(`<h2>${id?'Edit words':'Add words'}</h2><div class="f"><textarea id="bw" placeholder="I am so glad I…">${esc(i.t)}</textarea></div><div style="display:flex;gap:8px">${WCOL.map((c,n)=>`<button class="wsw" aria-label="Colour ${n+1}" onclick="wcol=${n};document.querySelectorAll('.wsw').forEach((x,i)=>x.style.outline=i===${n}?'2px solid #5A1425':'none')" style="width:36px;height:36px;border-radius:50%;background:${c[0]};border:1px solid rgba(90,20,37,.3);outline-offset:2px;outline:${n===wcol?'2px solid #5A1425':'none'}"></button>`).join('')}</div>
@@ -1544,7 +1552,7 @@ function rSettings(){
     <div class="card"><h2>Term dates</h2><div class="muted" style="margin-bottom:8px">Classes only show on the calendar inside these dates.</div><div class="fr"><div class="f"><label>Start</label><input type="date" value="${S.term.start}" onchange="S.term.start=this.value;save()"></div><div class="f"><label>End</label><input type="date" value="${S.term.end}" onchange="S.term.end=this.value;save()"></div></div>
       <h3>Home page</h3><div class="muted">The Hub opens on Home. Calendar remembers the last view you used.</div></div>
     <div class="card"><h2>Google Calendar<small>read-only</small></h2><div class="muted" style="margin-bottom:8px">Pulls the next 60 days from ${GCAL_CALENDAR_ID} onto every calendar view.</div>
-      <div class="mact" style="margin:0"><button class="btn ${S.gcal?'ghost':'sky'}" onclick="S.gcal=!S.gcal;save();if(S.gcal)gcalSync();else{gcalEvents=[];localStorage.removeItem('elva_gcal_events');render()}">${S.gcal?'Disconnect':'Connect'}</button>${S.gcal?'<button class="btn ghost" onclick="gcalSync()">Sync now</button>':''}</div>
+      <div class="mact" style="margin:0"><button class="btn ${S.gcal?'ghost':'sky'}" onclick="S.gcal=!S.gcal;save();if(S.gcal)gcalSync();else{gcalEvents=[];DS.removeItem('elva_gcal_events');render()}">${S.gcal?'Disconnect':'Connect'}</button>${S.gcal?'<button class="btn ghost" onclick="gcalSync()">Sync now</button>':''}</div>
       <div class="muted" style="margin-top:8px">${gcalEvents.length} events loaded</div></div>
     ${acalSettings()}
     ${notifySettings()}
@@ -1553,6 +1561,7 @@ function rSettings(){
       <div class="f"><label>Worker URL</label><input value="${esc(S.claude.url)}" placeholder="https://elva-claude.elvamellett05.workers.dev" onchange="S.claude.url=this.value.trim().replace(/\/$/,'');save();render()"></div>
       <div class="fr"><div class="f"><label>Hub token</label><input type="password" value="${esc(S.claude.token)}" onchange="S.claude.token=this.value.trim();save()"></div><div class="f"><label>Model</label><input value="${esc(S.claude.model)}" onchange="S.claude.model=this.value.trim();save()"></div></div>
       <div class="mact" style="margin:0"><button class="btn ghost sm" onclick="testClaude()">Send test message</button><button class="btn ghost sm" onclick="if(confirm('Clear the chat history?')){S.chat=[];save();toast('Cleared')}">Clear chat</button></div></div>
+    <div class="card"><h2>Privacy</h2><div class="muted" style="margin-bottom:8px">Only your account can open this Hub. Signing out removes everything saved on this device.</div><button class="btn ghost" onclick="signOut()">Sign out of this device</button></div>
     <div class="card"><h2>Data</h2>
       <div class="mact" style="margin:0;flex-wrap:wrap"><button class="btn ghost sm" onclick="exportData()">Export backup</button><label class="btn ghost sm" style="cursor:pointer">Import backup<input type="file" accept=".json" style="display:none" onchange="importData(this.files[0])"></label><button class="btn ghost sm" onclick="importOld()">Import tasks from the old Hub</button></div>
       <div class="muted" style="margin-top:8px">Saved to Supabase automatically, with a copy in this browser.</div></div>
@@ -1561,7 +1570,7 @@ function rSettings(){
 function exportData(){const a=document.createElement('a');a.href='data:application/json,'+encodeURIComponent(JSON.stringify(S,null,1));a.download=`elva-hub-${todayKey()}.json`;a.click();}
 function importData(f){if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!d.tasks||!d.cats)throw 0;if(!confirm('Replace everything with this backup?'))return;S=Object.assign(DEF(),d);save();render();toast('Restored');}catch(e){toast('That file is not a Hub backup');}};r.readAsText(f);}
 async function importOld(){
-  try{const r=await fetch(`${SUPABASE_URL}/rest/v1/hub_state?id=eq.main&select=tasks,completed_log,week_tasks`,{headers:{'apikey':SUPABASE_KEY,'Authorization':`Bearer ${SUPABASE_KEY}`}});const rows=await r.json();const d=rows[0];if(!d||!d.tasks){toast('Nothing found in the old Hub');return;}
+  try{const r=await sb('hub_state?id=eq.main&select=tasks,completed_log,week_tasks');const rows=await r.json();const d=rows[0];if(!d||!d.tasks){toast('Nothing found in the old Hub');return;}
     const map={personal:'life',college:'study',darcybow:'suede',gym:'life'};let n=0;
     d.tasks.filter(t=>t.cat!=='work'&&!t.done&&!S.tasks.some(x=>x.name===t.name)).forEach(t=>{addTask({name:t.name,cat:map[t.cat]||'life',due:t.due||'',p:t.priority||0});n++;});
     save();render();toast(`Imported ${n} task${n===1?'':'s'}`);
@@ -1590,7 +1599,7 @@ function hubContext(){
   if(S.quick.trim())L.push(`Quick notes: ${S.quick.trim().slice(0,600)}`);
   return L.join('\n');
 }
-const SYSTEM=`You are Claude inside Elva Hub, Elva Mellett's personal planner. Elva is 20, studies Economics and ICS at UCD (Stage 3), works full time, and runs The Suede Studio with Laura. She wants short, direct answers: no filler, no long paragraphs. Plain factual wording. Use her real data below; never invent tasks, deadlines or clients that are not there — if something is missing, say so or ask.
+const SYSTEM=`You are Claude inside Elva Hub, Elva Mellett's personal planner. She wants short, direct answers: no filler, no long paragraphs. Plain factual wording. Use her real data below; never invent tasks, deadlines or clients that are not there — if something is missing, say so or ask.
 
 You can change the Hub. When she asks you to plan, add, move, complete, prioritise, or update anything, do it by ending your reply with one fenced block exactly like this:
 
@@ -1705,7 +1714,7 @@ async function gcalSync(){
     const url=`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(GCAL_CALENDAR_ID)}/events?key=${GCAL_API_KEY}&timeMin=${addDays(now,-7).toISOString()}&timeMax=${then.toISOString()}&singleEvents=true&orderBy=startTime&maxResults=200`;
     const r=await fetch(url);const d=await r.json();if(!d.items){toast('Google Calendar sync failed');return;}
     gcalEvents=d.items.map(e=>{const s=e.start?.dateTime||e.start?.date||'';const local=e.start?.dateTime?new Date(s):null;return{id:e.id,title:e.summary||'(no title)',start:local?dk(local)+'T'+pad(local.getHours())+':'+pad(local.getMinutes()):s,allDay:!e.start?.dateTime};});
-    localStorage.setItem('elva_gcal_events',JSON.stringify(gcalEvents));render();toast(`Synced ${gcalEvents.length} events`);
+    DS.setItem('elva_gcal_events',JSON.stringify(gcalEvents));render();toast(`Synced ${gcalEvents.length} events`);
   }catch(e){toast('Sync error');}
 }
 
@@ -1726,7 +1735,7 @@ async function acalConnect(){
     S.acal.on=true;save();await acalSync();
   }catch(e){toast(e.message);render();}
 }
-function acalDisconnect(){S.acal.on=false;acalEvents=[];acalRange={from:'',to:''};try{localStorage.removeItem('elva_acal_events');}catch(e){}save();render();}
+function acalDisconnect(){S.acal.on=false;acalEvents=[];acalRange={from:'',to:''};try{DS.removeItem('elva_acal_events');}catch(e){}save();render();}
 async function acalSync(quiet){
   if(!S.acal.on||acalBusy)return;acalBusy=true;
   const t=new Date(),lo=cur<t?cur:t,hi=cur>t?cur:t;
@@ -1738,7 +1747,7 @@ async function acalSync(quiet){
       else{const s=new Date(e.start),en=new Date(e.end);o.day=dk(s);o.time=pad(s.getHours())+':'+pad(s.getMinutes());o.endDay=dk(en);o.endTime=pad(en.getHours())+':'+pad(en.getMinutes());}
       return o;});
     acalRange=range;acalSync.at=Date.now();
-    try{localStorage.setItem('elva_acal_events',JSON.stringify({ev:acalEvents,range}));}catch(e){}
+    try{DS.setItem('elva_acal_events',JSON.stringify({ev:acalEvents,range}));}catch(e){}
     const a=document.activeElement;if(!calDrag&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&a.closest('.page')))render();
     if(!quiet)toast(`Apple Calendar: ${acalEvents.length} events`);
   }catch(e){if(!quiet)toast(e.message);else console.warn('Apple Calendar sync',e);}
@@ -1810,18 +1819,19 @@ function acalSettings(){
 }
 
 // ── LOCK + INIT ──
-function unlock(){if($('lockIn').value===PASSWORD){sessionStorage.setItem('elva_unlocked','1');$('lock').style.display='none';}else{$('lockErr').style.display='block';}}
-(async function init(){
-  if(sessionStorage.getItem('elva_unlocked'))$('lock').style.display='none';
+async function start(){
+  $('lockErr').textContent='Loading…';
+  try{await load();}catch(e){$('lockErr').textContent=e.message;return;}
   applyWork();
-  await load();
   nav(workMode?'work':'home');
+  $('lock').style.display='none';$('lockErr').textContent='';
   imgRetry();
   if(S.gcal)gcalSync();
   pushInit();
   if(!workMode&&!dailyFor(todayKey()))dailyGen(false);
   if(S.acal.on){acalSync(true);setInterval(()=>acalSync(true),10*60e3);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-(acalSync.at||0)>3*60e3)acalSync(true);});}
-})();
+}
+if(auth)start();else wipeLocal();
 </script>
 </body>
 </html>

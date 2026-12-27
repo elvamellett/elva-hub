@@ -5,6 +5,7 @@
 //   HUB_TOKEN            any password you choose; paste the same one into Hub → Settings → Claude
 //   ICLOUD_USER          your Apple ID email
 //   ICLOUD_APP_PASSWORD  an app-specific password from account.apple.com → Sign-In and Security
+//   SUPABASE_SECRET      the secret key from Supabase → Project Settings → API Keys (lets notifications read your tasks)
 //   VAPID_PRIVATE        the push-notification private key (see Hub → Settings → Notifications)
 // Cron Trigger (Worker → Settings → Triggers):  */15 * * * *   — sends the scheduled notifications
 // Optional plain variable:
@@ -23,9 +24,11 @@ const ALLOWED = ['https://elvamellett.github.io', 'http://localhost', 'null'];
 
 export default {
   async scheduled(event, env, ctx) {
+    SB_KEY = env.SUPABASE_SECRET || '';
     ctx.waitUntil(runSchedule(event.scheduledTime, env));
   },
   async fetch(req, env) {
+    SB_KEY = env.SUPABASE_SECRET || '';
     const origin = req.headers.get('Origin') || '';
     const cors = {
       'Access-Control-Allow-Origin': ALLOWED.some(a => origin.startsWith(a)) ? origin : ALLOWED[0],
@@ -87,7 +90,7 @@ export default {
 const VAPID_PUBLIC = 'BA3I3zS_ivIoXU38AcEpr7SkIu-FIuFKr2ubYe_OV5w55Z_hXv9qmG0LQ7eHr-ySMRBRrHE_PKue14IOEc_Pvz0';
 const HUB_URL = 'https://elvamellett.github.io/elva-hub/hub/';
 const SB_URL = 'https://kktedaihlunwigehyshw.supabase.co';
-const SB_KEY = 'sb_publishable_TPewUUg5OxxUmiqy7pTHpA_M19GL1vn';
+let SB_KEY = ''; // set from the SUPABASE_SECRET secret on every run; never written in this file
 const PUSH_HOSTS = [/(^|\.)push\.apple\.com$/, /^fcm\.googleapis\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /(^|\.)notify\.windows\.com$/];
 const AFFIRMATIONS = [
   'I am capable of handling whatever today brings.', 'I do the important thing first, and the rest follows.',
@@ -149,6 +152,7 @@ async function pushAll(S, msg, env) {
 
 // ── Supabase (same row the Hub uses) ──
 async function sbGet(id) {
+  if (!SB_KEY) return null;
   const r = await fetch(`${SB_URL}/rest/v1/hub_state?id=eq.${id}&select=state`, { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } });
   const rows = r.ok ? await r.json() : [];
   return rows[0] ? rows[0].state : null;
@@ -183,7 +187,7 @@ async function makeDaily(S, day, env) {
     return { goal: String(j.goal || ''), why: String(j.why || ''), affirmation: String(j.affirmation || fallback.affirmation), by: 'claude' };
   } catch { return fallback; }
 }
-const DAILY_PROMPT = `You write Elva's morning nudge. Elva is 20, studies Economics at UCD, works full time at ODL and runs The Suede Studio. From her goals and today's plan, pick ONE realistic goal for today that moves a bigger goal forward (under 12 words, starts with a verb), one short reason (under 15 words), and a warm, grounded first-person affirmation (under 18 words, no clichés, no emojis). Reply with JSON only: {"goal":"","why":"","affirmation":""}`;
+const DAILY_PROMPT = `You write Elva's morning nudge. From her goals and today's plan, pick ONE realistic goal for today that moves a bigger goal forward (under 12 words, starts with a verb), one short reason (under 15 words), and a warm, grounded first-person affirmation (under 18 words, no clichés, no emojis). Reply with JSON only: {"goal":"","why":"","affirmation":""}`;
 
 async function runSchedule(ts, env) {
   const S = await sbGet('ggc');
