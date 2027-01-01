@@ -1310,18 +1310,21 @@ function wheel(){
     const am=(a0+a1)/2,[lx,ly]=P(r1+14,am),c=Math.cos(am);s+=`<text x="${lx}" y="${+ly+4}" text-anchor="${c>.3?'start':c<-.3?'end':'middle'}">${label}${v?' '+v:''}</text>`;});
   return`<svg class="wheel" viewBox="0 0 340 300" style="width:100%;max-width:400px;display:block;margin:0 auto">${s}</svg>`;
 }
-function loadPlan(f){if(!f)return;const r=new FileReader();r.onload=()=>{let d;try{d=JSON.parse(r.result);if(d.kind!=='elva-plan')throw 0;}catch(e){toast('That is not a plan file');return;}
+function loadPlan(f){if(!f)return;const r=new FileReader();r.onload=()=>{let d;try{d=JSON.parse(r.result);if(d.kind!=='elva-plan')throw 0;}catch(e){alert('That file is in a different layout, so the Hub cannot read it.\n\nChoose the one called elva-2027-plan.json instead.');return;}
   if(S.yr&&S.yr.planId===d.planId){toast('This plan is already in your Hub');return;}applyPlan(d);save();render();toast('Your '+d.year+' plan is in');};r.readAsText(f);}
 function applyPlan(d){
+  const was=new Set(((S.yr||{}).goals||[]).filter(g=>g.done).map(g=>g.t));
   S.yr=Object.assign({},S.yr,{planId:d.planId,year:d.year,goal:d.goal,months:d.months.map(m=>({m:m.m,focus:m.focus,dates:m.dates||[]})),quarters:d.quarters,
-    goals:d.goals.map(g=>({id:uid(),t:g.t,a:g.a,done:false})),phases:d.phases,vision:d.vision,words:d.words,stop:d.stop.map(t=>({id:uid(),t})),ask:d.ask.map(t=>({id:uid(),t,done:false}))});
+    goals:d.goals.map(g=>({id:uid(),t:g.t,a:g.a,done:was.has(g.t)})),phases:d.phases,vision:d.vision,words:d.words,stop:d.stop.map(t=>({id:uid(),t})),ask:d.ask.map(t=>({id:uid(),t,done:false}))});
   d.rec.forEach(r=>{if(!recs().some(x=>x.t===r.t))recs().push({id:uid(),slot:'',dow:0,from:'',to:'',...r});});
   if(JSON.stringify(S.routines)===JSON.stringify(DEF().routines))S.routines={morning:[],night:[]};   // only the untouched starter routine is replaced
   const hasCat=c=>S.cats.some(x=>x.id===c);
   d.months.forEach(m=>{m.tasks.forEach(t=>{if(S.tasks.some(x=>x.mon===m.m&&x.name===t.t))return;const c=hasCat(t.cat)?t.cat:'life';let g='';if(t.grp){const ss=subs(c);let x=ss.find(y=>y.name.toLowerCase()===t.grp.toLowerCase());if(!x){x={id:'g'+(S.nid++),name:t.grp};ss.push(x);}g=x.id;}
       addTask({name:t.t,cat:c,grp:g,due:t.due||'',day:t.day||'',mon:m.m,yr:t.a});});
+    ['suede','money'].forEach(a=>(m[a]||[]).forEach(t=>{const g=goals(m.m)[a];if(!g.some(x=>x.t===t))g.push({id:uid(),t,done:false});}));
     const mg=goals(m.m);if(!mg.life.some(x=>x.t===m.focus))mg.life.unshift({id:uid(),t:m.focus,done:false});});
   d.quarters.forEach(q=>{const Q=quarter(q.q);if(!Q.goals.some(g=>g.t===q.goal))Q.goals.unshift({id:uid(),t:q.goal,steps:[]});});
+  (d.notes||[]).forEach(n=>{if(!S.notes.some(x=>x.title===n.title))S.notes.push({id:uid(),title:n.title,date:todayKey(),body:n.body});});
   ['vision','mood'].forEach(b=>{if(!board(b).length&&d.boards&&d.boards[b])S.boards[b]=d.boards[b].map(x=>({id:uid(),...x}));});
 }
 function mTaskRow(t){return`<div class="row ${t.done?'done':''}"><span class="tick ${t.done?'on':''}" onclick="toggleTask('${t.id}')">${t.done?'✓':''}</span><span class="nm" onclick="openTask('${t.id}')" style="cursor:pointer">${esc(t.name)}</span>${t.done?'':dueChip(t.due&&daysUntil(t.due)<=30?t.due:'')}</div>`;}
