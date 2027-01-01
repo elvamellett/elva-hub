@@ -453,6 +453,7 @@ body.work .wmtop{display:inline-block}
     <div class="more pers">2027</div>
     <button data-p="year" class="pers"><span>☼</span>Your year</button>
     <button data-p="rhythm" class="pers"><span>↻</span>My routine</button>
+    <button data-p="wins" class="pers"><span>♥</span>Little wins</button>
     <button data-p="vision" class="pers"><span>✧</span>Vision board</button>
     <button data-p="mood" class="pers"><span>❖</span>Mood board</button>
     <button data-p="goals" class="pers"><span>◇</span>Goals</button>
@@ -479,6 +480,7 @@ body.work .wmtop{display:inline-block}
   <div class="page" id="p-work"></div>
   <div class="page" id="p-year"></div>
   <div class="page" id="p-rhythm"></div>
+  <div class="page" id="p-wins"></div>
   <div class="page" id="p-vision"></div>
   <div class="page" id="p-mood"></div>
   <div class="page" id="p-claude"></div>
@@ -786,13 +788,13 @@ function saveTask(id){
 }
 
 // ── NAV ──
-const TITLES={home:'Home',work:'Work',year:'Your year',rhythm:'My routine',vision:'Vision board',mood:'Mood board',timetable:'Timetable',calendar:'Calendar',assignments:'Assignments',tasks:'Tasks',claude:'Claude',goals:'Goals',wellness:'Wellness',suede:'Suede Studio',notes:'Notes',done:'Done',settings:'Settings'};
+const TITLES={home:'Home',work:'Work',year:'Your year',rhythm:'My routine',wins:'Little wins',vision:'Vision board',mood:'Mood board',timetable:'Timetable',calendar:'Calendar',assignments:'Assignments',tasks:'Tasks',claude:'Claude',goals:'Goals',wellness:'Wellness',suede:'Suede Studio',notes:'Notes',done:'Done',settings:'Settings'};
 function nav(p,d,v){if(workMode&&!WORK_PAGES.includes(p))p='work';if(p!=='calendar')document.body.classList.remove('calfull');document.body.classList.toggle('pg-calendar',p==='calendar');if(v&&v!==calView)calScroll=null;page=p;if(d)cur=d;if(v)calView=v;document.body.classList.remove('nav-open');document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.p===p));document.querySelectorAll('.page').forEach(x=>x.classList.toggle('on',x.id==='p-'+p));render();window.scrollTo(0,0);}
 document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>b.dataset.p==='calendar'?nav('calendar',new Date(),'week'):nav(b.dataset.p)); // Calendar always opens on this week
 function openDay(k){nav('calendar',fromKey(k),'day');}
 function shift(unit,n){const d=new Date(cur);if(unit==='m')d.setMonth(d.getMonth()+n,1);else if(unit==='q')d.setMonth(d.getMonth()+3*n,1);else d.setDate(d.getDate()+n);cur=d;render();acalEnsure();}
 function render(){$('hdrDate').textContent=fmtD(new Date(),{weekday:'short',day:'numeric',month:'short'});$('hubName').textContent=workMode?'PLANNER':S.hubName;$('topTitle').textContent=TITLES[page]||'';
-  const f={home:rHome,work:rWork,year:rYear,rhythm:rRhythm,vision:()=>rBoard('vision'),mood:()=>rBoard('mood'),timetable:rTimetable,calendar:rCalendar,assignments:rAssignments,tasks:rTasks,claude:rClaude,goals:rGoals,wellness:rWellness,suede:rSuede,notes:rNotes,done:rDone,settings:rSettings}[page];if(f)$('p-'+page).innerHTML=f();
+  const f={home:rHome,work:rWork,year:rYear,rhythm:rRhythm,wins:rWins,vision:()=>rBoard('vision'),mood:()=>rBoard('mood'),timetable:rTimetable,calendar:rCalendar,assignments:rAssignments,tasks:rTasks,claude:rClaude,goals:rGoals,wellness:rWellness,suede:rSuede,notes:rNotes,done:rDone,settings:rSettings}[page];if(f)$('p-'+page).innerHTML=f();
   if(page==='calendar'||page==='home'||page==='work')calAfter();
   if(BINFO[page])boardAfter();
   // restore focus-free inputs' scroll etc. nothing else
@@ -1395,6 +1397,30 @@ function rRhythm(){
   ${later.length?`<div class="card" style="margin-top:14px"><h2>Starts later</h2>${later.map(r=>`<div class="row"><span class="nm" style="cursor:pointer" onclick="openRec('${r.id}')">${esc(r.t)}</span><span class="meta">from ${fmtD(fromKey(r.from),{day:'numeric',month:'short'})}</span></div>`).join('')}</div>`:''}`;
 }
 
+// ── LITTLE WINS ──  S.wins: [{id,t,d:'YYYY-MM-DD',a:area|''}]
+const wins=()=>S.wins||(S.wins=[]);
+let winArea='',winFilter='',winPick=0;
+function addWin(t,d){t=(t||'').trim();if(!t)return false;wins().push({id:uid(),t,d:d||todayKey(),a:page==='wins'?winArea:''});save();render();toast('Win saved');return true;}
+function winFromPage(){const i=$('win-in'),d=$('win-d').value;if(i&&addWin(i.value,d)){const n=$('win-in');if(n)n.focus();}}
+function winRow(w){const l=(YAREAS.find(x=>x[0]===w.a)||[])[1];return`<div class="row"><span style="color:#8C2F45">♥</span><span class="nm" style="white-space:normal;cursor:pointer" onclick="openWin('${w.id}')">${esc(w.t)}</span>${l?`<span class="meta">${l}</span>`:''}</div>`;}
+function openWin(id){const w=wins().find(x=>x.id===id);if(!w)return;
+  openModal(`<h2>Edit win</h2><div class="f"><textarea id="w-t">${esc(w.t)}</textarea></div><div class="fr"><div class="f"><label>Day</label><input type="date" id="w-d" value="${w.d}"></div><div class="f"><label>Area</label><select id="w-a"><option value="">None</option>${YAREAS.map(([a,l])=>`<option value="${a}" ${w.a===a?'selected':''}>${l}</option>`).join('')}</select></div></div>
+  <div class="mact"><button class="btn danger sm" onclick="if(confirm('Delete this win?')){S.wins=wins().filter(x=>x.id!=='${id}');save();closeModal();render()}">Delete</button><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn sky" onclick="winSave('${id}')">Save</button></div>`);}
+function winSave(id){const w=wins().find(x=>x.id===id),t=$('w-t').value.trim();if(!t)return;Object.assign(w,{t,d:$('w-d').value||w.d,a:$('w-a').value});save();closeModal();render();}
+function rWins(){
+  const k=todayKey(),m=k.slice(0,7),wk=dk(monday(new Date())),all=wins(),l=all.filter(w=>!winFilter||w.a===winFilter).sort((a,b)=>a.d<b.d?1:a.d>b.d?-1:0);
+  const mons=[...new Set(l.map(w=>w.d.slice(0,7)))],old=all.filter(w=>w.d<k),past=old.length?old[winPick%old.length]:null;
+  const chip=(a,label,on,fn)=>`<span class="chip ${on?'on':''}" onclick="${fn}='${a}';render()">${label}</span>`;
+  return`<div class="title"><h1>Little wins</h1><span class="sub">${all.filter(w=>w.d>=wk).length} this week · ${all.filter(w=>w.d.slice(0,7)===m).length} this month · ${all.length} in total</span></div>
+  <div class="card" style="margin-bottom:14px"><h2>What went well?</h2>
+    <div class="tabs">${YAREAS.map(([a,x])=>`<span class="chip ${winArea===a?'on':''}" onclick="const v=$('win-in').value,d=$('win-d').value;winArea=winArea==='${a}'?'':'${a}';render();$('win-in').value=v;$('win-d').value=d;$('win-in').focus()">${x}</span>`).join('')}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="win-in" style="flex:1 1 220px;width:auto" placeholder="However small" onkeydown="if(event.key==='Enter')winFromPage()"><input type="date" id="win-d" value="${k}" max="${k}" style="width:150px" onkeydown="if(event.key==='Enter')winFromPage()"><button class="btn sky" onclick="winFromPage()">Add win</button></div></div>
+  ${past?`<div class="yhero"><div class="eyebrow">REMEMBER THIS ONE · ${fmtD(fromKey(past.d),{day:'numeric',month:'long',year:'numeric'}).toUpperCase()}</div><div class="serif">${esc(past.t)}</div>${old.length>1?`<button class="wmtop" style="display:inline-block;margin-top:12px" onclick="winPick++;render()">Another one</button>`:''}</div>`:''}
+  ${all.length?`<div class="tabs">${chip('','All',!winFilter,'winFilter')}${YAREAS.filter(([a])=>all.some(w=>w.a===a)).map(([a,x])=>chip(a,x,winFilter===a,'winFilter')).join('')}</div>`:''}
+  ${mons.map(mm=>{const a=l.filter(w=>w.d.slice(0,7)===mm);return`<div class="card" style="margin-bottom:14px"><h2>${fromKey(mm+'-01').toLocaleDateString('en-IE',{month:'long',year:'numeric'})}<small>${a.length} win${a.length===1?'':'s'}</small></h2>${[...new Set(a.map(w=>w.d))].map(d=>`<div class="muted" style="margin:8px 0 4px">${fmtD(fromKey(d),{weekday:'long',day:'numeric',month:'long'})}</div>${a.filter(w=>w.d===d).map(winRow).join('')}`).join('')}</div>`;}).join('')||'<div class="card"><div class="empty">Your wins will build up here through the year</div></div>'}`;
+}
+function winCard(k){const t=wins().filter(w=>w.d===k);return`<div class="card"><h2>Little wins<span class="r"><button class="link" onclick="nav('wins')">See all →</button></span></h2>${t.map(winRow).join('')}<input placeholder="Something that went well today" onkeydown="if(event.key==='Enter')addWin(this.value)"></div>`;}
+
 // ── COLLAGE: packs everything on a board into neat rows, keeping photo shapes ──
 let undoBoard=null;
 function collage(b){
@@ -1499,6 +1525,7 @@ function rHome(){
         ${night.map((r,i)=>`<div class="row ${rdk.night.includes(i)?'done':''}"><span class="tick ${rdk.night.includes(i)?'on':''}" onclick="toggleRoutine('${k}','night',${i})">${rdk.night.includes(i)?'✓':''}</span><span class="nm">${esc(r)}</span><span class="meta">night</span></div>`).join('')}
         <input placeholder="Add something for today" onkeydown="if(event.key==='Enter'&&this.value.trim()){addTask({name:this.value,day:'${k}',due:'${k}'});render()}"></div>
       ${priHtml(k,'Top 3 today',k)}
+      ${winCard(k)}
       ${recOpenCard(k)}
     </div>
   </div>`;
@@ -1576,7 +1603,7 @@ function rGoals(){
     ${priHtml('W:'+dk(monday(new Date())),'This week\u2019s priorities')}
   </div>
   <div class="card" style="margin-top:14px"><h2>Month reflection<small>fill in at the end of ${mon.split(' ')[0]}</small></h2>
-    <div class="grid g3"><div class="f"><label>What went well</label><textarea oninput="setRefl('${m}','wins',this.value)">${esc(r.wins)}</textarea></div><div class="f"><label>What was hard</label><textarea oninput="setRefl('${m}','hard',this.value)">${esc(r.hard)}</textarea></div><div class="f"><label>Next month I will</label><textarea oninput="setRefl('${m}','next',this.value)">${esc(r.next)}</textarea></div></div></div>
+    <div class="grid g3"><div class="f"><label>What went well</label><textarea oninput="setRefl('${m}','wins',this.value)">${esc(r.wins)}</textarea></div><div class="f"><label>What was hard</label><textarea oninput="setRefl('${m}','hard',this.value)">${esc(r.hard)}</textarea></div><div class="f"><label>Next month I will</label><textarea oninput="setRefl('${m}','next',this.value)">${esc(r.next)}</textarea></div></div>${wins().some(w=>w.d.slice(0,7)===m)?`<h3>Little wins this month</h3>${wins().filter(w=>w.d.slice(0,7)===m).sort((a,b)=>a.d<b.d?-1:1).map(winRow).join('')}`:''}</div>
   ${rQuarterBlock()}`;
 }
 
@@ -1693,6 +1720,7 @@ function hubContext(){
   const rr=rd(k);L.push(`Morning routine ${rr.morning.length}/${S.routines.morning.length}, night routine ${rr.night.length}/${S.routines.night.length}.`);
   const C=S.suede.clients,I=S.suede.invoices.filter(i=>!i.paid);L.push(`Suede Studio: ${C.length?C.map(c=>c.name+' ('+c.stage+(c.value?', €'+c.value:'')+')').join('; '):'no clients entered'}. Unpaid invoices: ${I.map(i=>i.client+' €'+i.amount+(i.due?' due '+i.due:'')).join('; ')||'none'}.`);
   if(S.yr&&S.yr.months){const pm=planMon(),mm=S.yr.months.find(x=>x.m===pm);L.push(`${S.yr.year} main goal: ${S.yr.goal}`);if(mm)L.push(`${MON(pm)} focus: ${mm.focus}. This month's plan: ${monTasks(pm).map(t=>t.name+(t.done?' [done]':'')).join('; ')}.${mm.dates.length?' Dates: '+mm.dates.join('; ')+'.':''}`);L.push(`Routine due today: ${recs().filter(r=>recDue(r,k)&&(r.f==='day'||r.dow)).map(r=>r.t+(recIs(r,k)?' ✓':' ✗')).join('; ')||'none'}. Still to fit in: ${recs().filter(r=>r.f!=='day'&&recLive(r,k)&&!recIs(r,k)).map(r=>r.t+' ('+r.f+')').join('; ')||'nothing'}.`);}
+  const rw=wins().slice(-12);if(rw.length)L.push(`Recent little wins: ${rw.map(w=>w.t+' ('+w.d+')').join('; ')}.`);
   if(S.quick.trim())L.push(`Quick notes: ${S.quick.trim().slice(0,600)}`);
   return L.join('\n');
 }
@@ -1716,6 +1744,7 @@ Available actions (omit fields you don't need):
 - add_habit {name}
 - add_routine {which:"morning"|"night", text}
 - add_note {title, body}
+- add_win {text, day:"YYYY-MM-DD"}   — logs a little win (day optional, today if blank)
 - add_repeat {text, every:"day"|"week"|"2week"|"month", weekday:1-7}   — something that comes round again, on her My routine page (weekday optional, 1 = Monday)
 - add_assignment {module, title, due, weight}   — module = code or name
 - add_client {name, stage, value, note}  — stage: Enquiry, Discovery, Proposal, Active, Delivered, Retainer
@@ -1747,6 +1776,7 @@ function applyActions(text){
     case 'add_step':{const Q=quarter(qk(new Date()));const g=Q.goals.find(x=>x.t.toLowerCase().includes((a.goal||'').toLowerCase()));if(!g){done.push('No 3-month goal matching "'+a.goal+'"');break;}g.steps.push({id:uid(),t:a.text,done:false});done.push('Added step to '+g.t+': '+a.text);break;}
     case 'add_habit':{habits(mk(new Date())).push({id:uid(),name:a.name});done.push('Tracking habit: '+a.name);break;}
     case 'add_routine':{const w=a.which==='night'?'night':'morning';S.routines[w].push(a.text);done.push('Added to '+w+' routine: '+a.text);break;}
+    case 'add_win':{if(!a.text)break;wins().push({id:uid(),t:String(a.text),d:/^\d{4}-\d{2}-\d{2}$/.test(a.day||'')?a.day:k,a:''});done.push('Saved a little win: '+a.text);break;}
     case 'add_repeat':{const f=FREQ.some(x=>x[0]===a.every)?a.every:'week';recs().push({id:uid(),t:String(a.text||''),f,slot:'',dow:+a.weekday>=1&&+a.weekday<=7?+a.weekday:0,from:'',to:''});done.push('Added to your routine: '+a.text);break;}
     case 'add_note':{S.notes.push({id:uid(),title:a.title||'Note from Claude',date:k,body:a.body||''});done.push('Saved note: '+(a.title||'Note from Claude'));break;}
     case 'add_assignment':{const m=findModule(a.module);if(!m){done.push('No module matching "'+a.module+'"');break;}m.assessments.push({id:uid(),title:a.title,due:a.due||'',weight:a.weight||'',grade:'',done:false});done.push('Added assignment to '+m.code+': '+a.title+(a.due?' due '+a.due:''));break;}
