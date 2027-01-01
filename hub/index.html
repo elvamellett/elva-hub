@@ -428,11 +428,14 @@ body.work .wmtop{display:inline-block}
 <div class="lock" id="lock">
   <svg width="56" height="56" viewBox="0 0 56 56"><rect x="2" y="2" width="52" height="52" rx="10" fill="none" stroke="#FFF6F8" stroke-width="1.7"/><text x="28" y="35" text-anchor="middle" font-family="Georgia,serif" font-size="20" fill="#FFF6F8">EM</text></svg>
   <div class="serif" style="font-size:20px">Elva Hub</div>
-  <form onsubmit="event.preventDefault();signIn()" style="display:flex;flex-direction:column;gap:10px;align-items:center;width:240px">
+  <form id="lockForm" onsubmit="event.preventDefault();recovering?setNewPw():signIn()" style="display:flex;flex-direction:column;gap:10px;align-items:center;width:240px">
+    <div id="lockMsg" style="font-size:13px;text-align:center"></div>
     <input type="email" id="lockEm" placeholder="Email" autocomplete="username" style="color:#2B1218">
     <input type="password" id="lockIn" placeholder="Password" autocomplete="current-password" style="color:#2B1218">
+    <label style="display:flex;gap:8px;align-items:center;font-size:12px"><input type="checkbox" style="width:auto" onchange="$('lockIn').type=this.checked?'text':'password'">Show password</label>
     <label style="display:flex;gap:8px;align-items:center;font-size:12px"><input type="checkbox" id="lockKeep" style="width:auto">Keep me signed in on this device</label>
-    <button class="btn sky" type="submit">Sign in</button>
+    <button class="btn sky" type="submit" id="lockBtn">Sign in</button>
+    <button type="button" id="lockForgot" onclick="forgotPw()" style="font-size:12px;text-decoration:underline;color:#FFF6F8">Forgot password?</button>
     <div id="lockErr" style="font-size:12px;min-height:18px;text-align:center"></div>
   </form>
 </div>
@@ -522,6 +525,18 @@ async function authToken(){
 async function sb(path,o={}){const t=await authToken();return fetch(`${SUPABASE_URL}/rest/v1/${path}`,{...o,headers:{'Content-Type':'application/json',...(o.headers||{}),'apikey':SUPABASE_KEY,'Authorization':`Bearer ${t}`}});}
 function wipeLocal(){for(const st of ['localStorage','sessionStorage'])try{[AUTH_KEY,LS_KEY,'elva_gcal_events','elva_acal_events','elva_unlocked'].forEach(k=>window[st].removeItem(k));}catch(e){}try{indexedDB.deleteDatabase('elva_img');}catch(e){}}
 async function signOut(expired){if(!expired){clearTimeout(saveT);try{if(ready)await pushSave();}catch(e){}try{await fetch(`${SUPABASE_URL}/auth/v1/logout?scope=local`,{method:'POST',headers:{'apikey':SUPABASE_KEY,'Authorization':`Bearer ${auth.access_token}`}});}catch(e){}}wipeLocal();auth=null;location.reload();}
+// Forgotten password: the emailed link comes back here with a short-lived token, then she picks a new password
+let recovering=null;
+function readLink(){if(!/access_token=|error_/.test(location.hash))return;const h=new URLSearchParams(location.hash.slice(1));history.replaceState(null,'',location.pathname);
+  if(h.get('type')==='recovery'&&h.get('access_token')){recovering={access_token:h.get('access_token'),refresh_token:h.get('refresh_token'),expires_in:+h.get('expires_in')||3600};auth=null;
+    $('lockEm').style.display='none';$('lockForgot').style.display='none';$('lockMsg').textContent='Choose a new password';$('lockIn').placeholder='New password';$('lockIn').autocomplete='new-password';$('lockBtn').textContent='Save and sign in';}
+  else $('lockErr').textContent='That link has expired. Press Forgot password to get a new one.';}
+async function forgotPw(){const em=$('lockEm').value.trim(),er=$('lockErr');if(!em){er.textContent='Type your email first';return;}er.textContent='Sending…';
+  try{const r=await fetch(`${SUPABASE_URL}/auth/v1/recover?redirect_to=${encodeURIComponent(location.origin+location.pathname)}`,{method:'POST',headers:{'Content-Type':'application/json','apikey':SUPABASE_KEY},body:JSON.stringify({email:em})});
+    er.textContent=r.ok?'Check your email for a link, and open it on this device.':r.status===429?'Too many emails sent. Wait an hour and try again.':'Could not send the email. Try again.';}catch(e){er.textContent='You are offline.';}}
+async function setNewPw(){const pw=$('lockIn').value,er=$('lockErr');if(pw.length<10||/^elva ?2026$/i.test(pw)){er.textContent='Use at least 10 characters, and not your old password';return;}er.textContent='Saving…';
+  try{const r=await fetch(`${SUPABASE_URL}/auth/v1/user`,{method:'PUT',headers:{'Content-Type':'application/json','apikey':SUPABASE_KEY,'Authorization':`Bearer ${recovering.access_token}`},body:JSON.stringify({password:pw})});const d=await r.json().catch(()=>({}));if(!r.ok){er.textContent=r.status===401||r.status===403?'That link has expired. Refresh and press Forgot password again.':(d.msg||'Could not save it. Try again.');return;}
+    stashOld();wipeLocal();authStore=$('lockKeep').checked?window.localStorage:window.sessionStorage;setAuth(recovering);recovering=null;$('lockIn').value='';await start();}catch(e){er.textContent=e.message;}}
 // A copy saved on this device before sign-in existed. Never dropped until it is safely online.
 const OLD_KEY='elva_before_login';
 function stashOld(){try{const o=localStorage.getItem(LS_KEY);if(o&&!localStorage.getItem(OLD_KEY)&&JSON.parse(o).tasks)localStorage.setItem(OLD_KEY,o);}catch(e){}}
@@ -1913,6 +1928,7 @@ async function start(){
   if(!workMode&&!dailyFor(todayKey()))dailyGen(false);
   if(S.acal.on){acalSync(true);setInterval(()=>acalSync(true),10*60e3);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-(acalSync.at||0)>3*60e3)acalSync(true);});}
 }
+readLink();
 if(auth)start();   // an older unsigned copy on this device is kept until sign-in has backed it up
 </script>
 </body>
