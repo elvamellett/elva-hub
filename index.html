@@ -522,9 +522,28 @@ async function authToken(){
 async function sb(path,o={}){const t=await authToken();return fetch(`${SUPABASE_URL}/rest/v1/${path}`,{...o,headers:{'Content-Type':'application/json',...(o.headers||{}),'apikey':SUPABASE_KEY,'Authorization':`Bearer ${t}`}});}
 function wipeLocal(){for(const st of ['localStorage','sessionStorage'])try{[AUTH_KEY,LS_KEY,'elva_gcal_events','elva_acal_events','elva_unlocked'].forEach(k=>window[st].removeItem(k));}catch(e){}try{indexedDB.deleteDatabase('elva_img');}catch(e){}}
 async function signOut(expired){if(!expired){clearTimeout(saveT);try{if(ready)await pushSave();}catch(e){}try{await fetch(`${SUPABASE_URL}/auth/v1/logout?scope=local`,{method:'POST',headers:{'apikey':SUPABASE_KEY,'Authorization':`Bearer ${auth.access_token}`}});}catch(e){}}wipeLocal();auth=null;location.reload();}
+// A copy saved on this device before sign-in existed. Never dropped until it is safely online.
+const OLD_KEY='elva_before_login';
+function stashOld(){try{const o=localStorage.getItem(LS_KEY);if(o&&!localStorage.getItem(OLD_KEY)&&JSON.parse(o).tasks)localStorage.setItem(OLD_KEY,o);}catch(e){}}
+const lastChange=d=>(d&&d.tasks||[]).reduce((m,t)=>[m,t.created||'',t.doneAt||''].sort().pop(),'');
+async function backupRow(name,state){const r=await sb('hub_state',{method:'POST',headers:{'Prefer':'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({id:name,state,updated_at:new Date().toISOString()})});if(!r.ok)throw new Error('Could not back up this device. Nothing was changed.');}
+async function mergeOld(remote){
+  let o=null;try{o=JSON.parse(localStorage.getItem(OLD_KEY)||'null');}catch(e){}
+  if(!o)return remote;
+  let out=remote;
+  if(JSON.stringify(o)!==JSON.stringify(remote)){
+    const at=new Date().toISOString().replace(/[:.]/g,'-');
+    await backupRow('backup-device-'+at,o);if(remote)await backupRow('backup-online-'+at,remote);
+    const f=d=>lastChange(d)?new Date(lastChange(d)).toLocaleDateString('en-IE',{day:'numeric',month:'long',year:'numeric'}):'unknown';
+    if(!remote)out=o;
+    else if(lastChange(o)>lastChange(remote)&&confirm(`This device has newer Hub data than the online copy.\n\nThis device: ${o.tasks.length} tasks, last changed ${f(o)}\nOnline: ${(remote.tasks||[]).length} tasks, last changed ${f(remote)}\n\nOK = use this device. Cancel = use the online copy. Both are backed up.`))out=o;
+  }
+  if(out===o){const r=await sb('hub_state',{method:'POST',headers:{'Prefer':'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({id:ROW_ID,state:o,updated_at:new Date().toISOString()})});if(!r.ok)throw new Error('Could not save this device’s copy. Try again.');}
+  localStorage.removeItem(OLD_KEY);return out;
+}
 async function signIn(){
   const em=$('lockEm').value.trim(),pw=$('lockIn').value,er=$('lockErr');if(!em||!pw)return;er.textContent='Signing in…';
-  try{const d=await authPost('password',{email:em,password:pw});wipeLocal();authStore=$('lockKeep').checked?window.localStorage:window.sessionStorage;setAuth(d);$('lockIn').value='';er.textContent='';await start();}
+  try{const d=await authPost('password',{email:em,password:pw});stashOld();wipeLocal();authStore=$('lockKeep').checked?window.localStorage:window.sessionStorage;setAuth(d);$('lockIn').value='';er.textContent='';await start();}
   catch(e){er.textContent=e.status===400?'That email or password is not right':e.message;}
 }
 let ready=false;   // nothing is ever saved until her data has loaded
@@ -603,6 +622,7 @@ function save(){
 async function load(){
   let remote=null,local=null,reached=false;
   try{const r=await sb(`hub_state?id=eq.${ROW_ID}&select=state,updated_at`);if(r.ok){reached=true;const rows=await r.json();if(rows[0]&&rows[0].state)remote=rows[0].state;}}catch(e){}
+  if(reached)remote=await mergeOld(remote);
   try{const raw=DS.getItem(LS_KEY);if(raw)local=JSON.parse(raw);}catch(e){}
   const pick=remote||local;
   if(!pick&&!reached)throw new Error('Could not reach your data. Check your connection and refresh.');
@@ -1893,7 +1913,7 @@ async function start(){
   if(!workMode&&!dailyFor(todayKey()))dailyGen(false);
   if(S.acal.on){acalSync(true);setInterval(()=>acalSync(true),10*60e3);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-(acalSync.at||0)>3*60e3)acalSync(true);});}
 }
-if(auth)start();else wipeLocal();
+if(auth)start();   // an older unsigned copy on this device is kept until sign-in has backed it up
 </script>
 </body>
 </html>
