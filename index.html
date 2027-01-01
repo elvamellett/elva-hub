@@ -419,6 +419,7 @@ body.work .wmtop{display:inline-block}
 .board.over{outline:3px dashed #A9D3F5;outline-offset:-6px}
 .bempty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#7C5F66;text-align:center;padding:20px}
 .monchip{font-size:10px;padding:1px 6px;border-radius:999px;background:#5A1425;color:#FFF6F8;flex:none}
+.hb{border:1px solid rgba(90,20,37,.35)}.hb.on{background:#5A1425}
 </style>
 
 </head>
@@ -448,6 +449,7 @@ body.work .wmtop{display:inline-block}
     <button data-p="claude" class="pers"><span>✦</span>Claude</button>
     <div class="more pers">2027</div>
     <button data-p="year" class="pers"><span>☼</span>Your year</button>
+    <button data-p="rhythm" class="pers"><span>↻</span>My routine</button>
     <button data-p="vision" class="pers"><span>✧</span>Vision board</button>
     <button data-p="mood" class="pers"><span>❖</span>Mood board</button>
     <button data-p="goals" class="pers"><span>◇</span>Goals</button>
@@ -473,6 +475,7 @@ body.work .wmtop{display:inline-block}
   <div class="page" id="p-tasks"></div>
   <div class="page" id="p-work"></div>
   <div class="page" id="p-year"></div>
+  <div class="page" id="p-rhythm"></div>
   <div class="page" id="p-vision"></div>
   <div class="page" id="p-mood"></div>
   <div class="page" id="p-claude"></div>
@@ -748,13 +751,13 @@ function saveTask(id){
 }
 
 // ── NAV ──
-const TITLES={home:'Home',work:'Work',year:'Your year',vision:'Vision board',mood:'Mood board',timetable:'Timetable',calendar:'Calendar',assignments:'Assignments',tasks:'Tasks',claude:'Claude',goals:'Goals',wellness:'Wellness',suede:'Suede Studio',notes:'Notes',done:'Done',settings:'Settings'};
+const TITLES={home:'Home',work:'Work',year:'Your year',rhythm:'My routine',vision:'Vision board',mood:'Mood board',timetable:'Timetable',calendar:'Calendar',assignments:'Assignments',tasks:'Tasks',claude:'Claude',goals:'Goals',wellness:'Wellness',suede:'Suede Studio',notes:'Notes',done:'Done',settings:'Settings'};
 function nav(p,d,v){if(workMode&&!WORK_PAGES.includes(p))p='work';if(p!=='calendar')document.body.classList.remove('calfull');document.body.classList.toggle('pg-calendar',p==='calendar');if(v&&v!==calView)calScroll=null;page=p;if(d)cur=d;if(v)calView=v;document.body.classList.remove('nav-open');document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.p===p));document.querySelectorAll('.page').forEach(x=>x.classList.toggle('on',x.id==='p-'+p));render();window.scrollTo(0,0);}
 document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>b.dataset.p==='calendar'?nav('calendar',new Date(),'week'):nav(b.dataset.p)); // Calendar always opens on this week
 function openDay(k){nav('calendar',fromKey(k),'day');}
 function shift(unit,n){const d=new Date(cur);if(unit==='m')d.setMonth(d.getMonth()+n,1);else if(unit==='q')d.setMonth(d.getMonth()+3*n,1);else d.setDate(d.getDate()+n);cur=d;render();acalEnsure();}
 function render(){$('hdrDate').textContent=fmtD(new Date(),{weekday:'short',day:'numeric',month:'short'});$('hubName').textContent=workMode?'PLANNER':S.hubName;$('topTitle').textContent=TITLES[page]||'';
-  const f={home:rHome,work:rWork,year:rYear,vision:()=>rBoard('vision'),mood:()=>rBoard('mood'),timetable:rTimetable,calendar:rCalendar,assignments:rAssignments,tasks:rTasks,claude:rClaude,goals:rGoals,wellness:rWellness,suede:rSuede,notes:rNotes,done:rDone,settings:rSettings}[page];if(f)$('p-'+page).innerHTML=f();
+  const f={home:rHome,work:rWork,year:rYear,rhythm:rRhythm,vision:()=>rBoard('vision'),mood:()=>rBoard('mood'),timetable:rTimetable,calendar:rCalendar,assignments:rAssignments,tasks:rTasks,claude:rClaude,goals:rGoals,wellness:rWellness,suede:rSuede,notes:rNotes,done:rDone,settings:rSettings}[page];if(f)$('p-'+page).innerHTML=f();
   if(page==='calendar'||page==='home'||page==='work')calAfter();
   if(BINFO[page])boardAfter();
   // restore focus-free inputs' scroll etc. nothing else
@@ -1263,9 +1266,6 @@ function pct(l){return l.length?Math.round(l.filter(x=>x.done).length/l.length*1
 function yrToggle(list,id){const x=(S.yr[list]||[]).find(y=>y.id===id);if(x){x.done=!x.done;save();render();}}
 function yrDel(list,id){if(!confirm('Remove this?'))return;S.yr[list]=S.yr[list].filter(x=>x.id!==id);save();render();}
 function yrAdd(list,o){if(!o.t.trim())return;(S.yr[list]=S.yr[list]||[]).push({id:uid(),done:false,...o,t:o.t.trim()});save();render();}
-function weekMarks(){const w=dk(monday(new Date()));S.yr.wk=S.yr.wk||{};return S.yr.wk[w]||(S.yr.wk[w]=[]);}
-function weekTick(id){const a=weekMarks(),i=a.indexOf(id);i>=0?a.splice(i,1):a.push(id);save();render();}
-function weekItems(){const k=todayKey(),y=S.yr.year+'-01-01',ref=k<y?y:k;return(S.yr.weekly||[]).filter(w=>(!w.from||ref>=w.from)&&(!w.to||ref<=w.to));}
 function setScore(a,n){S.yr.score=S.yr.score||{};S.yr.score[a]=S.yr.score[a]===n?0:n;save();render();}
 function wheel(){
   const sc=S.yr.score||{},cx=170,cy=150,r0=26,r1=108,n=YAREAS.length,P=(r,a)=>[(cx+r*Math.cos(a)).toFixed(1),(cy+r*Math.sin(a)).toFixed(1)];let s='';
@@ -1279,9 +1279,11 @@ function loadPlan(f){if(!f)return;const r=new FileReader();r.onload=()=>{let d;t
   if(S.yr&&S.yr.planId===d.planId){toast('This plan is already in your Hub');return;}applyPlan(d);save();render();toast('Your '+d.year+' plan is in');};r.readAsText(f);}
 function applyPlan(d){
   S.yr=Object.assign({},S.yr,{planId:d.planId,year:d.year,goal:d.goal,months:d.months.map(m=>({m:m.m,focus:m.focus,dates:m.dates||[]})),quarters:d.quarters,
-    goals:d.goals.map(g=>({id:uid(),t:g.t,a:g.a,done:false})),weekly:d.weekly.map(w=>({id:uid(),...w})),stop:d.stop.map(t=>({id:uid(),t})),ask:d.ask.map(t=>({id:uid(),t,done:false}))});
+    goals:d.goals.map(g=>({id:uid(),t:g.t,a:g.a,done:false})),phases:d.phases,vision:d.vision,words:d.words,stop:d.stop.map(t=>({id:uid(),t})),ask:d.ask.map(t=>({id:uid(),t,done:false}))});
+  d.rec.forEach(r=>{if(!recs().some(x=>x.t===r.t))recs().push({id:uid(),slot:'',dow:0,from:'',to:'',...r});});
+  if(JSON.stringify(S.routines)===JSON.stringify(DEF().routines))S.routines={morning:[],night:[]};   // only the untouched starter routine is replaced
   const hasCat=c=>S.cats.some(x=>x.id===c);
-  d.months.forEach(m=>{m.tasks.forEach(t=>{const c=hasCat(t.cat)?t.cat:'life';let g='';if(t.grp){const ss=subs(c);let x=ss.find(y=>y.name.toLowerCase()===t.grp.toLowerCase());if(!x){x={id:'g'+(S.nid++),name:t.grp};ss.push(x);}g=x.id;}
+  d.months.forEach(m=>{m.tasks.forEach(t=>{if(S.tasks.some(x=>x.mon===m.m&&x.name===t.t))return;const c=hasCat(t.cat)?t.cat:'life';let g='';if(t.grp){const ss=subs(c);let x=ss.find(y=>y.name.toLowerCase()===t.grp.toLowerCase());if(!x){x={id:'g'+(S.nid++),name:t.grp};ss.push(x);}g=x.id;}
       addTask({name:t.t,cat:c,grp:g,due:t.due||'',day:t.day||'',mon:m.m,yr:t.a});});
     const mg=goals(m.m);if(!mg.life.some(x=>x.t===m.focus))mg.life.unshift({id:uid(),t:m.focus,done:false});});
   d.quarters.forEach(q=>{const Q=quarter(q.q);if(!Q.goals.some(g=>g.t===q.goal))Q.goals.unshift({id:uid(),t:q.goal,steps:[]});});
@@ -1292,24 +1294,26 @@ let yrShow='';
 function rYear(){
   const Y=S.yr;
   if(!Y||!Y.planId)return`<div class="title"><h1>Your year</h1></div><div class="card" style="text-align:center;padding:40px 20px"><div class="serif" style="font-size:22px;margin-bottom:6px">Bring in your 2027 rebrand</div><div class="muted" style="margin-bottom:16px">Choose the file <b>elva-2027-plan.json</b>. You only do this once.</div><label class="btn sky" style="cursor:pointer;display:inline-block">Choose file<input type="file" accept=".json,application/json" style="display:none" onchange="loadPlan(this.files[0])"></label></div>`;
-  const pm=planMon(),all=S.tasks.filter(t=>t.mon&&t.mon.startsWith(Y.year)),wm=weekMarks(),wi=weekItems(),left=Math.max(0,daysUntil(Y.year+'-12-31'));
+  const pm=planMon(),all=S.tasks.filter(t=>t.mon&&t.mon.startsWith(Y.year)),left=Math.max(0,daysUntil(Y.year+'-12-31'));
   const mcard=m=>{const l=monTasks(m.m),dn=l.filter(t=>t.done).length,open=m.m>=pm||yrShow===m.m;
     return`<div class="mcard ${m.m===pm?'now':''}"><div class="mh"><span>${MON(m.m)}</span><small>${dn}/${l.length}</small></div><div class="foc">${esc(m.focus)}</div><div class="bar" style="margin-bottom:8px"><i style="width:${pct(l)}%"></i></div>
       ${open?`${l.map(mTaskRow).join('')}${(m.dates||[]).length?`<div class="dts">${m.dates.map(esc).join('<br>')}</div>`:''}<input class="subadd" placeholder="+ Add to ${MON(m.m)}" onkeydown="if(event.key==='Enter'&&this.value.trim()){addTask({name:this.value,mon:'${m.m}'});render()}">`:`<span class="link" onclick="yrShow='${m.m}';render()">Show</span>`}</div>`;};
   return`<div class="title"><h1>Your year</h1><span class="sub">${Y.year} rebrand</span></div>
-  <div class="yhero"><div class="eyebrow">THE MAIN GOAL</div><div class="serif">${esc(Y.goal)}</div><div class="bar"><i style="width:${pct(all)}%"></i></div><div class="small" style="margin-top:6px;color:#CFE5F8">${all.filter(t=>t.done).length} of ${all.length} done · ${left} days left</div></div>
+  <div class="yhero">${Y.words?`<div class="serif" style="font-size:34px;margin-bottom:12px">${esc(Y.words)}</div>`:''}<div class="eyebrow">THE MAIN GOAL</div><div class="serif">${esc(Y.goal)}</div><div class="bar"><i style="width:${pct(all)}%"></i></div><div class="small" style="margin-top:6px;color:#CFE5F8">${all.filter(t=>t.done).length} of ${all.length} done · ${left} days left</div></div>
+  ${Y.phases?`<div class="wcols" style="margin-bottom:14px">${Y.phases.map(p=>`<div class="wcol" style="min-height:0;${todayKey()>=p.from&&todayKey()<=p.to?'background:#A9D3F5':''}"><h3 style="margin-bottom:2px">${esc(p.t)}</h3><div class="small" style="margin-bottom:6px">${esc(p.when)}</div>${p.l.map(x=>`<div class="small">${esc(x)}</div>`).join('')}</div>`).join('')}</div>`:''}
   <div class="grid g31" style="margin-bottom:14px">
     <div class="card yl"><h2>Goals by area<small>tick when it is done</small></h2><div class="grid g2" style="gap:10px">${YAREAS.map(([a,label])=>`<div class="inner"><h3 style="margin-top:0">${label}</h3>${Y.goals.filter(g=>g.a===a).map(g=>`<div class="row ${g.done?'done':''}"><span class="tick ${g.done?'on':''}" onclick="yrToggle('goals','${g.id}')">${g.done?'✓':''}</span><span class="nm">${esc(g.t)}</span><button class="ib" onclick="yrDel('goals','${g.id}')">×</button></div>`).join('')}<input class="subadd" placeholder="+ Add a goal" onkeydown="if(event.key==='Enter')yrAdd('goals',{t:this.value,a:'${a}'})"></div>`).join('')}</div></div>
     <div class="grid" style="align-content:start">
       <div class="card"><h2>How it feels now<small>tap 1–10</small></h2>${wheel()}</div>
-      <div class="card yl"><h2>Every week<small>${wi.filter(w=>wm.includes(w.id)).length}/${wi.length} this week</small></h2>${wi.map(w=>`<div class="row ${wm.includes(w.id)?'done':''}"><span class="tick ${wm.includes(w.id)?'on':''}" onclick="weekTick('${w.id}')">${wm.includes(w.id)?'✓':''}</span><span class="nm">${esc(w.t)}</span></div>`).join('')}</div>
+      <div class="card yl"><h2>This week<span class="r"><button class="link" onclick="nav('rhythm')">My routine →</button></span></h2>${recs().filter(r=>r.f==='week'&&recLive(r,todayKey())).map(r=>recRow(r,todayKey())).join('')}</div>
     </div>
   </div>
+  ${Y.vision?`<div class="grid g3" style="margin-bottom:14px">${Y.vision.map(v=>`<div class="card"><h2>${esc(v.t)}</h2>${v.l.map(x=>`<div style="margin-bottom:6px">${esc(x)}</div>`).join('')}</div>`).join('')}</div>`:''}
   <div class="title" style="margin-top:22px"><h1 style="font-size:23px">Month by month</h1><span class="sub">tasks appear in your Task Bank when their month starts</span></div>
   ${Y.quarters.map((q,i)=>`<div style="margin-bottom:18px"><div class="small" style="margin:0 0 8px;color:#5A1425"><b>Q${i+1}</b> · ${esc(q.goal)}</div><div class="mcards">${Y.months.slice(i*3,i*3+3).map(mcard).join('')}</div></div>`).join('')}
   <div class="grid g2">
     <div class="card yl"><h2>Stop doing</h2>${Y.stop.map(x=>`<div class="row"><span class="nm">${esc(x.t)}</span><button class="ib" onclick="yrDel('stop','${x.id}')">×</button></div>`).join('')}</div>
-    <div class="card yl"><h2>Still to decide</h2>${Y.ask.map(x=>`<div class="row ${x.done?'done':''}"><span class="tick ${x.done?'on':''}" onclick="yrToggle('ask','${x.id}')">${x.done?'✓':''}</span><span class="nm">${esc(x.t)}</span></div>`).join('')}</div>
+    ${!Y.ask.length?'':`<div class="card yl"><h2>Still to decide</h2>${Y.ask.map(x=>`<div class="row ${x.done?'done':''}"><span class="tick ${x.done?'on':''}" onclick="yrToggle('ask','${x.id}')">${x.done?'✓':''}</span><span class="nm">${esc(x.t)}</span></div>`).join('')}</div>`}
   </div>`;
 }
 function yearCard(){
@@ -1317,6 +1321,54 @@ function yearCard(){
   const pm=planMon(),m=Y.months.find(x=>x.m===pm),l=monTasks(pm);if(!m)return'';
   return`<div class="card" style="cursor:pointer" onclick="nav('year')"><div class="eyebrow">${MON(pm).toUpperCase()} FOCUS</div><div class="serif" style="font-size:18px;margin-bottom:8px">${esc(m.focus)}</div><div class="bar"><i style="width:${pct(l)}%"></i></div><div class="small muted" style="margin-top:4px">${l.filter(t=>t.done).length} of ${l.length} done</div></div>`;
 }
+
+// ── MY ROUTINE: things that come round every day, week, two weeks or month ──
+// S.rec: {id,t,f:'day'|'week'|'2week'|'month',slot:'morning'|''|'night',dow:0 any|1-7 Mon-Sun|8 weekdays,from,to}   S.recDone: {id:{period:1}}
+const FREQ=[['day','Daily'],['week','Weekly'],['2week','Every two weeks'],['month','Monthly']];
+const DOWS=['Any day','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday','Weekdays'];
+const SLOTS=[['morning','Morning'],['','Any time'],['night','Evening']];
+const dowOf=k=>fromKey(k).getDay()||7;
+const recs=()=>S.rec||(S.rec=[]);
+function recPeriod(r,k){const d=fromKey(k);if(r.f==='day')return k;if(r.f==='week')return dk(monday(d));if(r.f==='month')return mk(d);return'f'+Math.floor(Math.round((monday(d)-new Date(2027,0,4))/864e5)/14);}
+const recLive=(r,k)=>(!r.from||k>=r.from)&&(!r.to||k<=r.to);
+const recDue=(r,k)=>recLive(r,k)&&(!r.dow||(r.dow===8?dowOf(k)<6:dowOf(k)===r.dow));
+const recIs=(r,k)=>!!((S.recDone||{})[r.id]||{})[recPeriod(r,k)];
+function recTick(id,k){const r=recs().find(x=>x.id===id);if(!r)return;S.recDone=S.recDone||{};const m=S.recDone[id]||(S.recDone[id]={}),p=recPeriod(r,k);if(m[p])delete m[p];else m[p]=1;const ks=Object.keys(m);if(ks.length>120)ks.sort().slice(0,-120).forEach(x=>delete m[x]);save();render();}
+function recRow(r,k,meta){const on=recIs(r,k);return`<div class="row ${on?'done':''}"><span class="tick ${on?'on':''}" onclick="recTick('${r.id}','${k}')">${on?'✓':''}</span><span class="nm" style="cursor:pointer;white-space:normal" onclick="openRec('${r.id}')">${esc(r.t)}</span>${meta?`<span class="meta">${meta}</span>`:''}</div>`;}
+function recDay(k,slot){return recs().filter(r=>recDue(r,k)&&(r.f==='day'?(r.slot||'')===slot:slot===''&&r.dow)).map(r=>recRow(r,k,r.f==='day'?({morning:'morning',night:'evening'}[slot]||'daily'):r.f==='week'?'weekly':r.f==='month'?'monthly':'2 weeks')).join('');}
+function recOpenCard(k){   // what is still to do in this week, fortnight and month
+  const l=recs().filter(r=>r.f!=='day'&&recLive(r,k));if(!l.length)return'';
+  return`<div class="card"><h2>Still to fit in<span class="r"><button class="link" onclick="nav('rhythm')">My routine →</button></span></h2>${[['week','This week'],['2week','These two weeks'],['month','This month']].map(([f,label])=>{const a=l.filter(r=>r.f===f),o=a.filter(r=>!recIs(r,k)&&!(r.dow&&recDue(r,k)));return a.length?`<h3>${label} <span class="muted">${a.filter(r=>recIs(r,k)).length}/${a.length}</span></h3>${o.map(r=>recRow(r,k,r.dow&&r.dow<8?DOWS[r.dow].slice(0,3):'')).join('')||'<div class="muted">All done</div>'}`:'';}).join('')}</div>`;
+}
+function recAdd(f,v){if(!v.trim())return;recs().push({id:uid(),t:v.trim(),f,slot:'',dow:0,from:'',to:''});save();render();}
+function openRec(id){const r=recs().find(x=>x.id===id);if(!r)return;const sel=(i,l,v)=>`<select id="${i}">${l.map(([a,b])=>`<option value="${a}" ${String(a)===String(v)?'selected':''}>${b}</option>`).join('')}</select>`;
+  openModal(`<h2>Edit routine</h2><div class="f"><label>What</label><input id="rc-t" value="${esc(r.t)}"></div><div class="fr"><div class="f"><label>How often</label>${sel('rc-f',FREQ,r.f)}</div><div class="f"><label>Day</label>${sel('rc-d',DOWS.map((d,i)=>[i,d]),r.dow||0)}</div></div><div class="f"><label>Time of day (daily ones)</label>${sel('rc-s',SLOTS,r.slot||'')}</div><div class="fr"><div class="f"><label>Starts</label><input type="date" id="rc-a" value="${r.from||''}"></div><div class="f"><label>Ends</label><input type="date" id="rc-b" value="${r.to||''}"></div></div>
+  <div class="mact"><button class="btn danger sm" onclick="recDel('${id}')">Delete</button><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn sky" onclick="recSave('${id}')">Save</button></div>`);}
+function recSave(id){const r=recs().find(x=>x.id===id),t=$('rc-t').value.trim();if(!t)return;Object.assign(r,{t,f:$('rc-f').value,dow:+$('rc-d').value,slot:$('rc-s').value,from:$('rc-a').value,to:$('rc-b').value});save();closeModal();render();}
+function recDel(id){if(!confirm('Delete this from your routine?'))return;S.rec=recs().filter(x=>x.id!==id);if(S.recDone)delete S.recDone[id];save();closeModal();render();}
+function rRhythm(){
+  const k=todayKey(),later=recs().filter(r=>r.from&&r.from>k),live=f=>recs().filter(r=>r.f===f&&recLive(r,k));
+  const week=Array.from({length:7},(_,i)=>dk(addDays(monday(new Date()),i)));
+  const day=SLOTS.map(([s,label])=>{const l=live('day').filter(r=>(r.slot||'')===s);return l.length?`<h3>${label}</h3>${l.map(r=>`<div class="row"><span class="nm" style="cursor:pointer;white-space:normal" onclick="openRec('${r.id}')">${esc(r.t)}</span>${week.map(d=>`<span class="hb ${recIs(r,d)?'on':''} ${d===k?'today':''}" title="${fmtD(fromKey(d),{weekday:'long'})}" style="${recDue(r,d)?'':'opacity:.25'}" onclick="recTick('${r.id}','${d}')"></span>`).join('')}</div>`).join('')}`:'';}).join('');
+  const col=(f,label)=>{const l=live(f);return`<div class="card"><h2>${label}<small>${l.filter(r=>recIs(r,k)).length}/${l.length}</small></h2>${l.map(r=>recRow(r,k,r.dow?DOWS[r.dow].slice(0,3):'')).join('')}<input class="subadd" placeholder="+ Add" onkeydown="if(event.key==='Enter')recAdd('${f}',this.value)"></div>`;};
+  return`<div class="title"><h1>My routine</h1><span class="sub">tap a name to change the day or how often</span></div>
+  <div class="card" style="margin-bottom:14px"><h2>Daily<small>Monday to Sunday, this week</small></h2>${day||'<div class="empty">Nothing yet</div>'}<input class="subadd" placeholder="+ Add a daily one" onkeydown="if(event.key==='Enter')recAdd('day',this.value)"></div>
+  <div class="grid g3">${col('week','Weekly')}${col('2week','Every two weeks')}${col('month','Monthly')}</div>
+  ${later.length?`<div class="card" style="margin-top:14px"><h2>Starts later</h2>${later.map(r=>`<div class="row"><span class="nm" style="cursor:pointer" onclick="openRec('${r.id}')">${esc(r.t)}</span><span class="meta">from ${fmtD(fromKey(r.from),{day:'numeric',month:'short'})}</span></div>`).join('')}</div>`:''}`;
+}
+
+// ── COLLAGE: packs everything on a board into neat rows, keeping photo shapes ──
+let undoBoard=null;
+function collage(b){
+  const l=board(b);if(!l.length)return;undoBoard={b,l:JSON.parse(JSON.stringify(l))};
+  const ph=l.filter(i=>i.k==='img'),ot=l.filter(i=>i.k!=='img'),mix=[];const every=ot.length?Math.max(1,Math.round(ph.length/ot.length)):0;
+  while(ph.length||ot.length){for(let n=0;n<(every||ph.length)&&ph.length;n++)mix.push(ph.shift());if(ot.length)mix.push(ot.shift());}
+  const ratio=i=>i.k==='img'?i.w/i.h:i.k==='sw'?.7:1.35,G=1,H=21;let y=2,row=[],sum=0;
+  const flush=last=>{if(!row.length)return;const gaps=G*(row.length-1);let h=(96-gaps)/sum;if(last)h=Math.min(h,H*1.25);let x=2+(last?(96-gaps-h*sum)/2:0);row.forEach(i=>{const r=ratio(i);i.w=h*r;i.h=h;i.x=x;i.y=y;x+=i.w+G;});y+=h+G;row=[];sum=0;};
+  mix.forEach(i=>{row.push(i);sum+=ratio(i);if((96-G*(row.length-1))/sum<=H)flush(false);});flush(true);
+  S.boards[b]=mix;save();render();
+}
+function collageUndo(){if(!undoBoard)return;S.boards[undoBoard.b]=undoBoard.l;undoBoard=null;save();render();}
 
 // ── VISION BOARD + MOOD BOARD ──
 // Positions are % of the board's width. Photos are shrunk, then saved one per row so they sync without slowing the Hub down.
@@ -1349,7 +1401,7 @@ function saveSwatch(b,id){const col=$('bc').value;if(id)bitem(b,id).col=col;else
 const boardH=b=>Math.max(50,...board(b).map(i=>i.y+i.h+4));
 function rBoard(b){
   const l=board(b),[t,sub]=BINFO[b];
-  return`<div class="title"><h1>${t}</h1><span class="sub">${sub}</span><span class="spacer"></span><label class="pill" style="cursor:pointer">+ Photos<input type="file" accept="image/*" multiple style="display:none" onchange="addPhotos('${b}',this.files);this.value=''"></label><button class="pill" onclick="openWords('${b}')">+ Words</button><button class="pill" onclick="openSwatch('${b}')">+ Colour</button><button class="pill ${arrange?'on':''}" onclick="arrange=!arrange;render()">${arrange?'Done':'Arrange'}</button></div>
+  return`<div class="title"><h1>${t}</h1><span class="sub">${sub}</span><span class="spacer"></span><label class="pill" style="cursor:pointer">+ Photos<input type="file" accept="image/*" multiple style="display:none" onchange="addPhotos('${b}',this.files);this.value=''"></label><button class="pill" onclick="openWords('${b}')">+ Words</button><button class="pill" onclick="openSwatch('${b}')">+ Colour</button><button class="pill" onclick="collage('${b}')">Make a collage</button>${undoBoard&&undoBoard.b===b?'<button class="pill" onclick="collageUndo()">Undo</button>':''}<button class="pill ${arrange?'on':''}" onclick="arrange=!arrange;render()">${arrange?'Done':'Arrange'}</button></div>
   <div class="board ${arrange?'arr':''}" data-board="${b}" style="aspect-ratio:100/${boardH(b)}">${l.length?'':'<div class="bempty">Drop photos here, paste one, or press + Photos</div>'}${l.map((i,n)=>{const H=boardH(b);
     const st=`left:${i.x}%;top:${i.y/H*100}%;width:${i.w}%;height:${i.h/H*100}%;z-index:${n+1}`;
     const c=WCOL[i.c]||WCOL[0],fs=Math.max(11,Math.min(24,Math.sqrt(12000/Math.max(8,(i.t||"").length))));
@@ -1396,16 +1448,20 @@ function rHome(){
   <div class="onegoal"><span class="star ${goal.done?'on':''}" onclick="S.oneGoal={k:'${k}',t:${JSON.stringify(goal.t)},done:${!goal.done}};save();render()">★</span><div style="flex:1"><div class="eyebrow" style="margin:0">TODAY'S ONE GOAL</div><input value="${esc(goal.t)}" placeholder="The one thing that makes today a win" oninput="S.oneGoal={k:'${k}',t:this.value,done:${goal.done}};save()" style="${goal.done?'text-decoration:line-through;opacity:.6':''}"></div></div>
   ${dailyCard()}
   <div class="grid g31">
-    <div class="card"><h2>The day's schedule<span class="r">${S.acal.on?`<button class="link" onclick="openAcal(null,{day:'${k}'})">Apple event →</button> `:''}<button class="link" onclick="openTask(null,{day:'${k}',due:'${k}'})">Add an event →</button></span></h2>
+    <div class="card" style="align-self:start"><h2>The day's schedule<span class="r">${S.acal.on?`<button class="link" onclick="openAcal(null,{day:'${k}'})">Apple event →</button> `:''}<button class="link" onclick="openTask(null,{day:'${k}',due:'${k}'})">Add an event →</button></span></h2>
       <div class="calapp day homeday">${calTimeGrid([new Date()])}</div></div>
     <div class="grid" style="align-content:start">
       <div class="card"><h2>Today<small>tick as you go</small></h2>
+        ${recDay(k,'morning')}
         ${morning.map((r,i)=>`<div class="row ${rdk.morning.includes(i)?'done':''}"><span class="tick ${rdk.morning.includes(i)?'on':''}" onclick="toggleRoutine('${k}','morning',${i})">${rdk.morning.includes(i)?'✓':''}</span><span class="nm">${esc(r)}</span><span class="meta">morning</span></div>`).join('')}
+        ${recDay(k,'')}
         ${todos.map(t=>`<div class="row handle ${t.done?'done':''}" data-drag="task:${t.id}"><span class="tick" onclick="toggleTask('${t.id}')"></span><span class="nm" onclick="openTask('${t.id}')">${esc(t.name)}</span>${t.p?`<span class="pb p${t.p}">P${t.p}</span>`:''}<span class="dot" style="background:${cat(t.cat).col}"></span></div>`).join('')}
         ${hs.map(h=>{const on=(S.habitMarks[k]||[]).includes(h.id);return`<div class="row ${on?'done':''}"><span class="tick ${on?'on':''}" onclick="toggleHabit('${k}','${h.id}')">${on?'✓':''}</span><span class="nm">${esc(h.name)}</span><span class="meta">habit</span></div>`;}).join('')}
+        ${recDay(k,'night')}
         ${night.map((r,i)=>`<div class="row ${rdk.night.includes(i)?'done':''}"><span class="tick ${rdk.night.includes(i)?'on':''}" onclick="toggleRoutine('${k}','night',${i})">${rdk.night.includes(i)?'✓':''}</span><span class="nm">${esc(r)}</span><span class="meta">night</span></div>`).join('')}
         <input placeholder="Add something for today" onkeydown="if(event.key==='Enter'&&this.value.trim()){addTask({name:this.value,day:'${k}',due:'${k}'});render()}"></div>
       ${priHtml(k,'Top 3 today',k)}
+      ${recOpenCard(k)}
     </div>
   </div>`;
 }
@@ -1598,7 +1654,7 @@ function hubContext(){
   const hs=habits(m),hm=S.habitMarks[k]||[];L.push(`Habits today: ${hs.map(h=>h.name+(hm.includes(h.id)?' ✓':' ✗')).join(', ')||'none tracked'}.`);
   const rr=rd(k);L.push(`Morning routine ${rr.morning.length}/${S.routines.morning.length}, night routine ${rr.night.length}/${S.routines.night.length}.`);
   const C=S.suede.clients,I=S.suede.invoices.filter(i=>!i.paid);L.push(`Suede Studio: ${C.length?C.map(c=>c.name+' ('+c.stage+(c.value?', €'+c.value:'')+')').join('; '):'no clients entered'}. Unpaid invoices: ${I.map(i=>i.client+' €'+i.amount+(i.due?' due '+i.due:'')).join('; ')||'none'}.`);
-  if(S.yr&&S.yr.months){const pm=planMon(),mm=S.yr.months.find(x=>x.m===pm);L.push(`${S.yr.year} main goal: ${S.yr.goal}`);if(mm)L.push(`${MON(pm)} focus: ${mm.focus}. This month's plan: ${monTasks(pm).map(t=>t.name+(t.done?' [done]':'')).join('; ')}.${mm.dates.length?' Dates: '+mm.dates.join('; ')+'.':''}`);const wm=weekMarks();L.push(`Weekly habits: ${weekItems().map(w=>w.t+(wm.includes(w.id)?' ✓':' ✗')).join('; ')}.`);}
+  if(S.yr&&S.yr.months){const pm=planMon(),mm=S.yr.months.find(x=>x.m===pm);L.push(`${S.yr.year} main goal: ${S.yr.goal}`);if(mm)L.push(`${MON(pm)} focus: ${mm.focus}. This month's plan: ${monTasks(pm).map(t=>t.name+(t.done?' [done]':'')).join('; ')}.${mm.dates.length?' Dates: '+mm.dates.join('; ')+'.':''}`);L.push(`Routine due today: ${recs().filter(r=>recDue(r,k)&&(r.f==='day'||r.dow)).map(r=>r.t+(recIs(r,k)?' ✓':' ✗')).join('; ')||'none'}. Still to fit in: ${recs().filter(r=>r.f!=='day'&&recLive(r,k)&&!recIs(r,k)).map(r=>r.t+' ('+r.f+')').join('; ')||'nothing'}.`);}
   if(S.quick.trim())L.push(`Quick notes: ${S.quick.trim().slice(0,600)}`);
   return L.join('\n');
 }
@@ -1622,6 +1678,7 @@ Available actions (omit fields you don't need):
 - add_habit {name}
 - add_routine {which:"morning"|"night", text}
 - add_note {title, body}
+- add_repeat {text, every:"day"|"week"|"2week"|"month", weekday:1-7}   — something that comes round again, on her My routine page (weekday optional, 1 = Monday)
 - add_assignment {module, title, due, weight}   — module = code or name
 - add_client {name, stage, value, note}  — stage: Enquiry, Discovery, Proposal, Active, Delivered, Retainer
 - set_client_stage {name, stage}
@@ -1652,6 +1709,7 @@ function applyActions(text){
     case 'add_step':{const Q=quarter(qk(new Date()));const g=Q.goals.find(x=>x.t.toLowerCase().includes((a.goal||'').toLowerCase()));if(!g){done.push('No 3-month goal matching "'+a.goal+'"');break;}g.steps.push({id:uid(),t:a.text,done:false});done.push('Added step to '+g.t+': '+a.text);break;}
     case 'add_habit':{habits(mk(new Date())).push({id:uid(),name:a.name});done.push('Tracking habit: '+a.name);break;}
     case 'add_routine':{const w=a.which==='night'?'night':'morning';S.routines[w].push(a.text);done.push('Added to '+w+' routine: '+a.text);break;}
+    case 'add_repeat':{const f=FREQ.some(x=>x[0]===a.every)?a.every:'week';recs().push({id:uid(),t:String(a.text||''),f,slot:'',dow:+a.weekday>=1&&+a.weekday<=7?+a.weekday:0,from:'',to:''});done.push('Added to your routine: '+a.text);break;}
     case 'add_note':{S.notes.push({id:uid(),title:a.title||'Note from Claude',date:k,body:a.body||''});done.push('Saved note: '+(a.title||'Note from Claude'));break;}
     case 'add_assignment':{const m=findModule(a.module);if(!m){done.push('No module matching "'+a.module+'"');break;}m.assessments.push({id:uid(),title:a.title,due:a.due||'',weight:a.weight||'',grade:'',done:false});done.push('Added assignment to '+m.code+': '+a.title+(a.due?' due '+a.due:''));break;}
     case 'add_client':{const st=STAGES.includes(a.stage)?a.stage:'Enquiry';S.suede.clients.push({id:uid(),name:a.name,stage:st,value:a.value||'',note:a.note||''});done.push('Added client: '+a.name+' ('+st+')');break;}
